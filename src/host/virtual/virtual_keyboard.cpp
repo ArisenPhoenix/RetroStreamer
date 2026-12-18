@@ -33,6 +33,7 @@
 #include <unistd.h>
 
 #include <X11/Xlib.h>
+#include <X11/XKBlib.h>
 #include <X11/Xatom.h>
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
@@ -962,13 +963,19 @@ void xtest_type_ascii(Display* display, const std::string& text) {
         bool shift = false;
         if (character >= 'A' && character <= 'Z') {
             shift = true;
-            keysym = XStringToKeysym(std::string(1, static_cast<char>(character - 'A' + 'a')).c_str());
+            keysym = static_cast<KeySym>(character - 'A' + 'a');
         } else if (character >= 'a' && character <= 'z') {
-            keysym = XStringToKeysym(std::string(1, character).c_str());
-        } else if (character >= '0' && character <= '9') {
-            keysym = XStringToKeysym(std::string(1, character).c_str());
-        } else if (character == ' ' || character == '_' || character == '-') {
-            keysym = character == ' ' ? XK_space : XStringToKeysym(std::string(1, character).c_str());
+            keysym = static_cast<KeySym>(character);
+        } else if (character >= ' ' && character <= '~') {
+            // Printable ASCII keysyms equal their codepoint (XK_comma == ','), but
+            // XStringToKeysym wants names ("comma"), so map directly. Hold Shift when
+            // the glyph lives on the shifted level of its key (e.g. '_' on '-').
+            keysym = static_cast<KeySym>(static_cast<unsigned char>(character));
+            const KeyCode code = XKeysymToKeycode(display, keysym);
+            if (code != 0 && XkbKeycodeToKeysym(display, code, 0, 0) != keysym &&
+                XkbKeycodeToKeysym(display, code, 0, 1) == keysym) {
+                shift = true;
+            }
         }
         if (keysym == NoSymbol) {
             continue;

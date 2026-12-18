@@ -89,7 +89,7 @@ fun SoftKeyboardDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Host will type this into the emulator dialog (A–Z, 0–9, space, _ , -).",
+                    "Host will type this into the emulator dialog (A–Z, 0–9, space, _, -, comma).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -160,14 +160,14 @@ fun SoftKeyboardDialog(
     )
 }
 
-/** Host XTest inject accepts A–Z a–z 0–9 space _ - and truncates to maxLen. */
+/** Host XTest inject accepts A–Z a–z 0–9 space _ - , and truncates to maxLen. */
 fun sanitizeSoftKeyboardText(raw: String, maxLen: Int): String {
     val filtered = buildString(raw.length) {
         for (ch in raw) {
             when {
                 ch in 'A'..'Z' || ch in 'a'..'z' -> append(ch)
                 ch in '0'..'9' -> append(ch)
-                ch == ' ' || ch == '_' || ch == '-' -> append(ch)
+                ch == ' ' || ch == '_' || ch == '-' || ch == ',' -> append(ch)
             }
         }
     }

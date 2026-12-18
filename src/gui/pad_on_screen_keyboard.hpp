@@ -71,7 +71,7 @@ private:
     struct Cell {
         CellKind kind = CellKind::Character;
         QString label;
-        QChar character; // uppercase A–Z / digit when kind == Character
+        QChar character; // uppercase A–Z / digit / punctuation when kind == Character
         QToolButton* button = nullptr;
     };
 

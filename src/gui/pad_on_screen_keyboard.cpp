@@ -181,11 +181,11 @@ void PadOnScreenKeyboard::rebuild_grid() {
     add_special(CellKind::Done, QStringLiteral("OK"));
     add_special(CellKind::CaseToggle, QStringLiteral("Aa"));
 
-    // Letters: 13 per row (A–M, N–Z), pad to 14 columns.
+    // Letters: 13 per row (A–M, N–Z) + punctuation, pad to 14 columns.
     for (char letter = 'A'; letter <= 'M'; ++letter) {
         add_char(QChar(letter));
     }
-    add_skip();
+    add_char(QChar(','));
     for (char letter = 'N'; letter <= 'Z'; ++letter) {
         add_char(QChar(letter));
     }
@@ -533,7 +533,7 @@ void PadOnScreenKeyboard::keyPressEvent(QKeyEvent* event) {
                 insert_character(character);
                 break;
             }
-            if (character.isDigit() || character == QChar(' ')) {
+            if (character.isDigit() || character == QChar(' ') || character == QChar(',')) {
                 insert_character(character);
                 break;
             }

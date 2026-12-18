@@ -2,7 +2,6 @@
 
 #include "common/platform/paths.hpp"
 #include "host/console/emulator_orphan_reaper.hpp"
-#include "host/session/slot_lease.hpp"
 #include "host/virtual/linux_uinput_isolation.hpp"
 
 #include <algorithm>
@@ -683,7 +682,7 @@ void PosixRetroArchProcess::stop() {
     process_group_id_ = -1;
     unregister_emulator_session_token(token);
     session_token_.clear();
-    slot_lock::release_stale_x11_reservation_locks();
+    release_stale_x11_reservation_locks();
     if (!gone) {
         const auto leftovers = collect_pids_for_session(group, token);
         std::cerr
@@ -691,7 +690,7 @@ void PosixRetroArchProcess::stop() {
             << (token.empty() ? "" : (" token=" + token))
             << "; asking mid-lobby stale reap to finish cleanup\n";
         (void)reap_stale_emulator_session_tokens();
-        slot_lock::release_stale_x11_reservation_locks();
+        release_stale_x11_reservation_locks();
         if (any_pid_alive(leftovers)) {
             return;
         }

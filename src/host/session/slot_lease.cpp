@@ -1,5 +1,7 @@
 #include "host/session/slot_lease.hpp"
 
+#include "host/video/x_display_number.hpp"
+
 #include <utility>
 
 namespace archstreamer {
@@ -40,7 +42,7 @@ SessionSlotLease SessionSlotLease::claim(int span, int display_base) {
         // A wiped lock directory (reboot, tmp cleanup) can hand out a slot whose
         // display still belongs to a live host, which is the exact collision the
         // lease exists to prevent.
-        if (!slot_lock::display_number_free(display_base + index)) {
+        if (!x_display_number_free(display_base + index)) {
             slot_lock::release(handle);
             continue;
         }

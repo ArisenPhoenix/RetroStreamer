@@ -14,6 +14,7 @@
 #include "host/host_app_config.hpp"
 #include "host/lobby/host_concurrent_lobby.hpp"
 #include "host/audio/streaming_audio_sink.hpp"
+#include "host/video/capture_launch_environment.hpp"
 #include "host/host_launch_planner.hpp"
 #include "host/lobby/host_session_helpers.hpp"
 #include "host/virtual/input_router.hpp"

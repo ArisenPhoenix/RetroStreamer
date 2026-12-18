@@ -49,6 +49,16 @@ struct SaveGameEntry {
     std::string expected_save_stem;
 };
 
+/** One live host session writing a user's saves (for the Users browser). */
+struct ActiveSaveSession {
+    std::string username;
+    std::string game_id;
+    std::string system_key;
+    std::string display_name;
+    std::string content_path;
+    int slot_index = -1;
+};
+
 std::string save_system_label(std::string_view system_key);
 
 /**
@@ -59,6 +69,12 @@ std::string normalize_save_browser_system_key(std::string_view system_key);
 
 /** Usernames with a directory under save_root (excludes template). */
 std::vector<std::string> list_save_users(const std::filesystem::path& save_root);
+
+/**
+ * Record what live sessions are playing as user+game rows, so a game with no save
+ * of its own yet (PS2 and others) still shows up. Call before listing saves.
+ */
+void record_live_user_games(const std::vector<ActiveSaveSession>& sessions);
 
 /**
  * Enumerate game saves for one user (or all users when username empty).

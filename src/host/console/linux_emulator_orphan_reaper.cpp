@@ -15,6 +15,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -546,6 +547,32 @@ int reap_stale_emulator_session_tokens() {
         }
     }
     return static_cast<int>(stale_tokens.size());
+}
+
+void release_stale_x11_reservation_locks() {
+    if (any_registered_emulator_session_token()) {
+        return;
+    }
+    int removed = 0;
+    std::error_code error;
+    for (int n = 1; n < 256; ++n) {
+        const auto suffix = std::to_string(n);
+        if (std::filesystem::exists("/tmp/.X11-unix/X" + suffix, error)) {
+            continue;
+        }
+        const auto lock = "/tmp/.X" + suffix + "-lock";
+        if (!std::filesystem::exists(lock, error)) {
+            continue;
+        }
+        if (std::filesystem::remove(lock, error) && !error) {
+            ++removed;
+        }
+    }
+    if (removed > 0) {
+        std::cout
+            << "Cleared " << removed
+            << " stale gamescope X reservation lock(s)\n";
+    }
 }
 
 } // namespace archstreamer

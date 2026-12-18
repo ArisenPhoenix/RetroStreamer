@@ -48,6 +48,10 @@ std::string archstreamer_cache_directory() {
     return (std::filesystem::path(cache) / "archstreamer").string();
 }
 
+std::string user_runtime_directory() {
+    return {};
+}
+
 std::string current_username() {
     if (const auto user = getenv_string("USERNAME"); !user.empty()) {
         return user;

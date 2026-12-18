@@ -42,6 +42,13 @@ std::string archstreamer_cache_directory() {
     return (std::filesystem::path(cache) / "archstreamer").string();
 }
 
+std::string user_runtime_directory() {
+    if (const auto xdg = getenv_string("XDG_RUNTIME_DIR"); !xdg.empty()) {
+        return xdg;
+    }
+    return "/run/user/" + std::to_string(geteuid());
+}
+
 std::string current_username() {
     if (const auto user = getenv_string("USER"); !user.empty()) {
         return user;

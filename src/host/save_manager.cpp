@@ -5,7 +5,6 @@
 #include "host/console/game_catalog_scanner.hpp"
 #include "host/db/game_meta_store.hpp"
 #include "host/console/ps2_memcard.hpp"
-#include "host/db/save_active_sessions.hpp"
 #include "host/console/switch_save_share.hpp"
 #include "host/user/user_credentials.hpp"
 
@@ -1190,6 +1189,26 @@ std::vector<std::string> list_save_users(const std::filesystem::path& save_root)
     return users;
 }
 
+void record_live_user_games(const std::vector<ActiveSaveSession>& sessions) {
+    if (sessions.empty()) {
+        return;
+    }
+    try {
+        GameMetaStore meta;
+        if (!meta.ready()) {
+            return;
+        }
+        for (const auto& active : sessions) {
+            if (!active.username.empty() && !active.game_id.empty()) {
+                (void)meta.record_user_game(
+                    active.username, active.game_id, active.system_key);
+            }
+        }
+    } catch (...) {
+        // Listing still works without the meta store.
+    }
+}
+
 std::vector<SaveGameEntry> list_save_games(
     const std::filesystem::path& save_root,
     std::string_view username,
@@ -1206,15 +1225,6 @@ std::vector<SaveGameEntry> list_save_games(
         }
     } catch (...) {
         meta_ptr = nullptr;
-    }
-    // Ensure live sessions appear under the user (PS2 and others) as user+game rows.
-    if (meta_ptr != nullptr) {
-        for (const auto& active : list_active_save_sessions(save_root)) {
-            if (!active.username.empty() && !active.game_id.empty()) {
-                (void)meta_ptr->record_user_game(
-                    active.username, active.game_id, active.system_key);
-            }
-        }
     }
     std::vector<SaveGameEntry> out;
     const auto users = username.empty()

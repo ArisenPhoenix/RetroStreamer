@@ -5,8 +5,9 @@
 //
 // Non-NVIDIA sessions must never be given NVENC or VirtualGL's default EGL device,
 // and an encoder that dies must be replaced by the next one down to x264.
-#include "host/contracts/launch.hpp"
+#include "host/hardware/launch_environment.hpp"
 #include "host/hardware/gpu_selection.hpp"
+#include "host/video/capture_launch_environment.hpp"
 #include "host/video/gst/gst_video_codec.hpp"
 #include "host/video/gst/gst_video_pipeline.hpp"
 #include "host/video/gstreamer_media_server.hpp"
@@ -191,6 +192,7 @@ int main() {
     test_nvenc_needs_an_nvidia_session();
     test_graph_carries_the_encoder();
     test_virtualgl_follows_the_selected_gpu();
+    cleanup_x11_capture_runtime_dir();
     test_fallback(log);
 
     std::filesystem::remove(log);

@@ -34,4 +34,6 @@ int reap_stale_emulator_session_tokens() {
     return 0;
 }
 
+void release_stale_x11_reservation_locks() {}
+
 } // namespace archstreamer

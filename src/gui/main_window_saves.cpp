@@ -675,6 +675,7 @@ void MainWindow::refresh_saves_system_combo() {
     }
     const auto root = save_root_path();
     const auto user = saves_user_->currentData().toString().toStdString();
+    record_live_user_games(load_users_active_sessions(root));
     const auto systems = list_save_systems(root, user, saves_hints_);
     const QString previous = saves_system_->currentData().toString();
     const QSignalBlocker block(saves_system_);
@@ -708,8 +709,9 @@ void MainWindow::refresh_saves_browser_list() {
     const int previous_hscroll =
         saves_tree_->horizontalScrollBar() != nullptr ? saves_tree_->horizontalScrollBar()->value() : 0;
 
-    const auto games = list_save_games(root, user, system, saves_hints_);
     const auto active_sessions = load_users_active_sessions(root);
+    record_live_user_games(active_sessions);
+    const auto games = list_save_games(root, user, system, saves_hints_);
     const auto connected_clients = list_connected_clients(root);
 
     std::unordered_set<std::string> active_usernames;

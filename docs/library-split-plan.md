@@ -21,10 +21,9 @@ Already separate: `archstreamer_core`, `archstreamer_controller`,
 `archstreamer_client`, `archstreamer_gst` and its worker,
 `archstreamer_pad_access`, and `runtime_cadence`.
 
-The rest is closer to separable than it looks. Assigning every host file to one
-of the libraries below leaves **three includes** that point the wrong way. A
-check of the symbols in a Linux build found **seven more files** that depend on
-code in the wrong library without including it. All ten are listed in phase 1.
+The rest is still one target, but nothing in it points the wrong way any more.
+Assigning every host file to one of the libraries below gives no disallowed
+includes, and a check of the symbols in a Linux build found none either.
 
 ## Target libraries
 
@@ -33,16 +32,16 @@ lists. CMake names take the `archstreamer_` prefix.
 
 | Library | Owns | May use | Files | Lines |
 |---|---|---|---|---|
-| `contracts` | The types passed between parts: `GpuTarget`, `PresentTarget`, `AudioTap`, launch environment, client info | none | 7 | 344 |
+| `contracts` | The types passed between parts: `GpuTarget`, `PresentTarget`, `AudioTap`, launch environment, client info | none | 8 | 391 |
 | `emulator_ipc` | Talking to a running emulator: RetroArch network commands, melonDS control client | none | 4 | 637 |
 | `gst` (exists) | GStreamer graphs, encoder choice, worker process | none | 11 | 2,372 |
 | `gpu` | GPU enumeration and the session GPU decision | `contracts` | 5 | 960 |
-| `audio` | Audio taps and fan-out | `contracts`, `gst` | 7 | 1,615 |
-| `video` | Virtual displays, capture, media server | `contracts`, `gst`, `audio`, `gpu` | 16 | 4,602 |
+| `audio` | Audio taps and fan-out | `contracts`, `gst` | 10 | 1,721 |
+| `video` | Virtual displays, capture, media server | `contracts`, `gst`, `audio`, `gpu` | 22 | 4,749 |
 | `input` | Virtual pads, keyboard, pad isolation | `contracts`, `controller`, `emulator_ipc` | 32 | 6,489 |
-| `emulators` | Emulator backends, config writers, process launch | `contracts`, `gpu`, `input`, `emulator_ipc` | 86 | 11,072 |
-| `catalog` | Game catalog, game metadata, saves, user credentials | `contracts`, `emulators` | 17 | 7,206 |
-| `host` | Sessions, lobby, control connection, startup | everything above | 71 | 15,694 |
+| `emulators` | Emulator backends, config writers, process launch | `contracts`, `gpu`, `input`, `emulator_ipc` | 86 | 11,112 |
+| `catalog` | Game catalog, game metadata, saves, user credentials | `contracts`, `emulators` | 17 | 7,232 |
+| `host` | Sessions, lobby, control connection, startup | everything above | 70 | 15,408 |
 
 [scripts/check_layers.py](../scripts/check_layers.py) holds the same table in
 code and is the authority on which file belongs where. Run it with `-v` for
@@ -73,22 +72,22 @@ Each phase leaves the whole project working and can be merged alone. During
 phases 2 to 5, `archstreamer_host` links the new libraries publicly, so the GUI,
 tools and tests keep building unchanged.
 
-### Phase 1: remove the wrong-way dependencies
+### Phase 1: remove the wrong-way dependencies (done)
 
-No new libraries yet.
+No new libraries. Ten dependencies were removed:
 
-| Dependency | Change |
+| Was | Now |
 |---|---|
-| `virtual_display.cpp` (video) uses `slot_lock::display_number_free` from session | Move that function into video. Session may call down to it. |
-| `posix_retroarch_process.cpp` (emulators) uses `slot_lock::release_stale_x11_reservation_locks` from session | Move it next to the orphan reaper, which it already depends on. |
-| `save_manager.cpp` (catalog) reads live sessions through `save_active_sessions` | Move the `ActiveSaveSession` struct to `save_manager.hpp` and have the caller pass the list to `list_save_games`. The GUI is the only caller. |
-| `gpu_selection`, `linux_uinput_isolation`, `pad_plan`, and the melonDS, Ryujinx and Yuzu backends use `ProcessEnvironment` methods defined in `hardware/launch_environment.cpp` (six files) | Move the methods into a `contracts` source file. `build_emulator_launch_environment` stays in host. |
+| Video used `slot_lock::display_number_free` from session | `x_display_number_free` in video; session calls down to it |
+| Emulators used the stale X lock cleanup from session | `release_stale_x11_reservation_locks` sits with the orphan reaper |
+| Listing saves read live sessions from the session store | The GUI passes live sessions to `record_live_user_games` before it lists saves |
+| Six files used `ProcessEnvironment` methods defined in `hardware/` | Methods live in `src/host/contracts/` |
+| Audio used `audio_launch_environment` defined in `hardware/` | Audio owns it, and video owns `capture_launch_environment` |
 
-`streaming_audio_sink.cpp` also calls `audio_launch_environment`, which is
-defined in `hardware/posix_launch_environment.cpp`. Move the audio function to
-audio and the capture function to video, on both POSIX and Windows.
+`contracts` also no longer declares functions that other parts implement. That
+had hidden seven of the ten from the include check.
 
-**Done when** `check_layers.py` reports zero and runs as a CTest test.
+`check_layers.py` reports zero and runs in CTest as `library_layers`.
 
 ### Phase 2: `contracts`, `emulator_ipc`, `gpu`
 
@@ -101,7 +100,8 @@ Remove the duplicate H.264 and PipeWire helpers from `gstreamer_media_server.cpp
 first; `gst` already has the versions in use. Audio uses a general GStreamer
 element check that lives in the video pipeline header, so give it its own header.
 **Done when** `video_encoder_fallback_test` links only `archstreamer_video` and
-`archstreamer_gst`.
+`archstreamer_gst`. Its check of the assembled launch environment needs host code,
+so move that check to a host test first.
 
 ### Phase 4: `input`, then `emulators`
 
@@ -130,7 +130,7 @@ they stay together until the earlier phases are finished. Then:
 
 ## Checks for every phase
 
-- `python3 scripts/check_layers.py` is no worse than before.
+- The `library_layers` test passes.
 - A Linux build with host, GUI and tests on, with all tests passing.
 - A Linux build with the host off.
 - A Windows build. The symbol check behind this plan covered Linux only, so
@@ -146,5 +146,3 @@ they stay together until the earlier phases are finished. Then:
   these before each move.
 - **Compile definitions.** `ARCHSTREAMER_HAS_GST_LIBS` and similar must reach
   every library that tests them, or a feature disappears without an error.
-- **Work in progress.** `emulators`, `input` and session have uncommitted changes
-  on `dev`. Commit those before starting a phase that moves the same files.

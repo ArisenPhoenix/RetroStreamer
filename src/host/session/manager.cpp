@@ -183,7 +183,7 @@ void SessionManager::start_session(SessionPlan plan, SessionId session_id) {
         previous.reset();
     }
     (void)reap_stale_emulator_session_tokens();
-    slot_lock::release_stale_x11_reservation_locks();
+    release_stale_x11_reservation_locks();
 
     std::lock_guard lock(mutex_);
     slots_.erase(
@@ -291,7 +291,7 @@ std::size_t SessionManager::reap_finished() {
         slots_.end());
     if (slots_.size() != before) {
         (void)reap_stale_emulator_session_tokens();
-        slot_lock::release_stale_x11_reservation_locks();
+        release_stale_x11_reservation_locks();
     }
     return before - slots_.size();
 }

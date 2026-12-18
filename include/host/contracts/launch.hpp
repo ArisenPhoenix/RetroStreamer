@@ -58,21 +58,4 @@ struct EmulatorLaunchEnvRequest {
     ProcessEnvironment profile_env;
 };
 
-// Layer builders (also usable for tests / diagnostics).
-ProcessEnvironment audio_launch_environment(
-    bool stream_media,
-    bool stream_audio,
-    bool host_plays_locally,
-    const AudioTap& audio);
-
-ProcessEnvironment input_launch_environment(const std::string& ignore_devices);
-
-ProcessEnvironment capture_launch_environment(const PresentTarget& present);
-
-// Composition order: audio → input → gpu → capture → emulator profile.
-ProcessEnvironment build_emulator_launch_environment(const EmulatorLaunchEnvRequest& request);
-
-// Remove /tmp/archstreamer-xdg-<pid> left by capture_launch_environment (no-op on Windows).
-void cleanup_x11_capture_runtime_dir();
-
 } // namespace archstreamer

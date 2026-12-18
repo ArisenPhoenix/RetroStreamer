@@ -12,16 +12,6 @@
 
 namespace archstreamer {
 
-/** One live host session writing a user's saves (for the Users browser). */
-struct ActiveSaveSession {
-    std::string username;
-    std::string game_id;
-    std::string system_key;
-    std::string display_name;
-    std::string content_path;
-    int slot_index = -1;
-};
-
 /**
  * Authenticated control client with an open TCP connection.
  * Includes multiplayer lobby waiters and in-session players/viewers.

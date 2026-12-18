@@ -86,4 +86,16 @@ void unregister_emulator_session_token(const std::string& token);
  */
 int reap_stale_emulator_session_tokens();
 
+/**
+ * Unlink leftover gamescope X reservation lock files (`/tmp/.Xn-lock`, n>=1)
+ * that have no matching `/tmp/.X11-unix/Xn` socket.
+ *
+ * The gamescope wrapper creates those locks without a filesystem socket so
+ * nested Xwayland lands on `:20`. SIGKILL of the helper skips atexit, so the
+ * files linger and the next session can fail to open a capture display.
+ * Skipped while any `ARCHSTREAMER_SLOT_TOKEN` process is still alive so a
+ * sibling slot keeps its reservations. No-op on Windows.
+ */
+void release_stale_x11_reservation_locks();
+
 } // namespace archstreamer

@@ -1,5 +1,6 @@
 #include "host/session/launch_assemble.hpp"
 
+#include "host/hardware/launch_environment.hpp"
 #include "host/console/retroarch_config_writer.hpp"
 #include "host/console/switch/switch_backend.hpp"
 #include "host/console/switch_save_share.hpp"

@@ -1,6 +1,7 @@
 #ifndef _WIN32
 #include "host/audio/streaming_audio_sink.hpp"
 #include "host/audio/audio_channel.hpp"
+#include "host/audio/audio_launch_environment.hpp"
 #include "host/contracts/launch.hpp"
 
 #include "common/platform/process_utils.hpp"

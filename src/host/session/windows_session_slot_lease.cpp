@@ -46,11 +46,4 @@ void release(std::intptr_t handle) {
     ::CloseHandle(reinterpret_cast<HANDLE>(handle));
 }
 
-// Windows capture duplicates the desktop; there is no X display to share.
-bool display_number_free(int) {
-    return true;
-}
-
-void release_stale_x11_reservation_locks() {}
-
 } // namespace archstreamer::slot_lock

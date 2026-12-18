@@ -225,6 +225,11 @@ if(ARCHSTREAMER_BUILD_TESTS)
     target_link_libraries(controller_hotplug_test PRIVATE archstreamer_controller)
     add_test(NAME controller_hotplug COMMAND controller_hotplug_test)
     set_tests_properties(controller_hotplug PROPERTIES TIMEOUT 15)
+    find_package(Python3 COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME library_layers
+            COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_layers.py)
+    endif()
 endif()
 
 add_library(archstreamer_client
@@ -307,6 +312,7 @@ if(ARCHSTREAMER_BUILD_HOST)
         src/host/virtual/input_router_demux.cpp
         src/host/virtual/emulator_control_plane.cpp
         src/host/session/active_session_slot.cpp
+        src/host/contracts/process_environment.cpp
         src/host/hardware/launch_environment.cpp
         src/host/console/libretro_core_registry.cpp
         src/host/hardware/local_controller_bridge.cpp
@@ -370,7 +376,9 @@ if(ARCHSTREAMER_BUILD_HOST)
     )
     if(WIN32)
         list(APPEND ARCHSTREAMER_HOST_SOURCES
-            src/host/hardware/windows_launch_environment.cpp
+            src/host/audio/windows_audio_launch_environment.cpp
+            src/host/video/windows_capture_launch_environment.cpp
+            src/host/video/windows_x_display_number.cpp
             src/host/session/windows_session_slot_lease.cpp
             src/host/console/windows_retroarch_process.cpp
             src/host/console/windows_retroarch_resolve.cpp
@@ -389,7 +397,9 @@ if(ARCHSTREAMER_BUILD_HOST)
         )
     else()
         list(APPEND ARCHSTREAMER_HOST_SOURCES
-            src/host/hardware/posix_launch_environment.cpp
+            src/host/audio/posix_audio_launch_environment.cpp
+            src/host/video/posix_capture_launch_environment.cpp
+            src/host/video/posix_x_display_number.cpp
             src/host/session/posix_session_slot_lease.cpp
             src/host/video/gstreamer_media_server.cpp
             src/host/video/rtp_frame_pace_debug.cpp

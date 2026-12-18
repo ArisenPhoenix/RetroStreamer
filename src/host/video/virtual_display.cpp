@@ -1,6 +1,6 @@
 #include "host/video/virtual_display.hpp"
 
-#include "host/session/slot_lease.hpp"
+#include "host/video/x_display_number.hpp"
 
 #include <chrono>
 #include <cstddef>
@@ -433,7 +433,7 @@ int x_display_number(const std::string& display) {
 // Squatting on a live display is worse than failing: the emulator renders into
 // someone else's session and their capture streams both games.
 void require_free_display(const std::string& display, const char* server) {
-    if (slot_lock::display_number_free(x_display_number(display))) {
+    if (x_display_number_free(x_display_number(display))) {
         return;
     }
     throw std::runtime_error(

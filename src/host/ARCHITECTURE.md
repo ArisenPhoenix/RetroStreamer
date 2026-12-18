@@ -5,6 +5,7 @@
 The root implementation coordinates top-level flow. Concern-specific work belongs
 in child directories:
 
+- `contracts/`: methods of the shared contract types.
 - `client/`: client stream policy and adaptation.
 - `console/`: game catalog, emulator process/config, and save-profile work.
 - `db/`: persistence stores.

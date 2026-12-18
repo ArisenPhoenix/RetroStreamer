@@ -16,13 +16,14 @@ the session plug:
   them. This is how virtual inputs enter an emulator.
 - `launch.hpp`: `EmulatorPlug` / `EmulatorLaunchEnvRequest` — session fills
   `request.plug` from present + audio + seat; `build_emulator_launch_environment`
-  reads the plug. GPU and emulator-profile layers are `ProcessEnvironment` bags
+  (`hardware/launch_environment.hpp`) reads the plug. GPU and emulator-profile layers are `ProcessEnvironment` bags
   filled by hardware/console (`gpu_env`, `profile_env`). Session id stays on
   the request.
 - `media.hpp`: combined capture request for the session-facing `MediaServer`.
   Fill it with `resolve_media_capture(media, present, …)` from `MediaConfig`.
 
-Implementations live in `video/`, `audio/`, `virtual/`, `console/`, and
+Functions that act on these types are declared by the part that implements them,
+not here. Implementations live in `video/`, `audio/`, `virtual/`, `console/`, and
 `hardware/` (OS env application). Session orchestrates; it should not invent
 parallel flag bags.
 

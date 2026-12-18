@@ -34,6 +34,8 @@ struct SessionClientLifecycle {
     std::chrono::steady_clock::time_point disconnected_at = {};
     // "left" (ClientSessionLeave) vs "disconnected" (TCP close) vs "heartbeat timed out".
     std::string disconnect_reason;
+    // The rejoin window ran out and the others played on. The seat stays theirs to return to.
+    bool reconnect_expired = false;
 };
 
 struct SessionClientStreamPreferences {
@@ -179,6 +181,16 @@ std::optional<GameInfo> game_info_for(const GameList& list, const GameId& game_i
 GameList catalog_delta_for_request(const GameList& full_list, const GameListRequest& request);
 RetroArchPort assigned_player_count(const SeatAssignment& seats);
 std::uint8_t requested_player_count(const SessionPlan& plan);
+/** Players whose connection is up, the host's own player included. Viewers do not count. */
+std::uint8_t present_player_count(const SessionPlan& plan);
+/** Multiplayer is only worth playing while at least two players are left. */
+bool enough_players_present(const SessionPlan& plan);
+/**
+ * While a session starts: close clients whose connection is gone, so that one of them
+ * does not stop the launch for everyone. Their seats stay reserved, and the control
+ * monitor treats them as disconnected once play begins. Throws when too few are left.
+ */
+void drop_lost_clients_at_startup(SessionPlan& plan);
 ActiveSessionInfo active_session_info_for(
     const SessionPlan& plan,
     bool video_enabled,
@@ -186,6 +198,7 @@ ActiveSessionInfo active_session_info_for(
 std::uint8_t required_player_count(GameSessionMode mode, const GameInfo& game);
 bool launch_requirements_satisfied(const SessionPlan& plan, const GameInfo& game);
 void send_error_to_session_clients(SessionPlan& plan, std::string_view message);
+// A client these cannot reach is closed; see drop_lost_clients_at_startup.
 void send_session_ready_to_clients(SessionPlan& plan);
 void send_session_starting_to_clients(SessionPlan& plan);
 void send_media_endpoint_to_client(SessionPlan& plan, ClientId client_id, const MediaEndpoint& endpoint);

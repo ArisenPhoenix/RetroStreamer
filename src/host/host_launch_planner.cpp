@@ -182,7 +182,8 @@ std::vector<MediaDestination> media_destinations_for_session(
         });
     }
     for (const auto& client : plan.clients) {
-        if (client.info.client_id == HostClientId) {
+        // A client lost while the session starts gets its media when it rejoins.
+        if (client.info.client_id == HostClientId || !client.lifecycle.stream.open()) {
             continue;
         }
         if ((config.video && client.hello.wants_video) || (config.audio && client.hello.wants_audio)) {

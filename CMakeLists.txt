@@ -733,6 +733,13 @@ if(ARCHSTREAMER_BUILD_HOST)
             target_link_libraries(session_video_test PRIVATE archstreamer_session)
             add_test(NAME session_video COMMAND session_video_test)
             set_tests_properties(session_video PROPERTIES TIMEOUT 15)
+            add_executable(player_dropout_test tests/player_dropout_test.cpp)
+            target_link_libraries(player_dropout_test PRIVATE archstreamer_session)
+            # Away from archstreamer_cadence, which it would otherwise start and leave running.
+            set_target_properties(player_dropout_test PROPERTIES
+                RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
+            add_test(NAME player_dropout COMMAND player_dropout_test)
+            set_tests_properties(player_dropout PROPERTIES TIMEOUT 15)
             add_executable(pad_isolation_test tests/pad_isolation_test.cpp)
             target_link_libraries(pad_isolation_test PRIVATE archstreamer_input)
             add_test(NAME pad_isolation COMMAND pad_isolation_test)

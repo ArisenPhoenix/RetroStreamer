@@ -561,6 +561,7 @@ void ActiveSessionSlot::run_session() {
     }
 
     send_session_starting_to_clients(plan);
+    drop_lost_clients_at_startup(plan);
 
     if (media_server_ != nullptr) {
         session_monitor_.emplace(

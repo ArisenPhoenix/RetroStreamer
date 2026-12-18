@@ -35,6 +35,23 @@ bool any_connected_seated_player(const SessionPlan& plan) {
     return false;
 }
 
+/** Whether a multiplayer game is still worth running once this player's rejoin window is over. */
+bool others_can_play_on(const SessionPlan& plan, const SessionClientConnection& gone) {
+    if (plan.game.session_mode != GameSessionMode::Multiplayer) {
+        return false;
+    }
+    int players = present_player_count(plan);
+    for (const auto& client : plan.clients) {
+        // Someone else who dropped out may still be back in time.
+        if (&client != &gone &&
+            client.lifecycle.connection_state == SessionConnectionState::Disconnected &&
+            !client.lifecycle.reconnect_expired) {
+            players += client.hello.requested_players;
+        }
+    }
+    return players >= 2;
+}
+
 std::chrono::seconds reconnect_grace_for(const SessionClientConnection& client, std::chrono::seconds full) {
     // Explicit ClientSessionLeave / admin Kick → end immediately (no reconnect hold).
     // TCP close / heartbeat loss → full reconnect window for flaky links.
@@ -94,12 +111,19 @@ std::optional<std::string> SessionControlMonitor::poll() {
         auto& client = plan_.clients[i];
         if (client.lifecycle.connection_state == SessionConnectionState::Disconnected) {
             const auto grace = reconnect_grace_for(client, reconnect_timeout_);
-            if (now - client.lifecycle.disconnected_at >= grace) {
+            if (!client.lifecycle.reconnect_expired &&
+                now - client.lifecycle.disconnected_at >= grace) {
                 // Last seated player gave up reconnecting → end session (host returns to lobby).
                 if (!any_connected_seated_player(plan_)) {
                     return session_client_label(client) + " left; ending session for a new lobby";
                 }
-                return session_client_label(client) + " reconnect timed out";
+                if (!others_can_play_on(plan_, client)) {
+                    return session_client_label(client) + " reconnect timed out";
+                }
+                client.lifecycle.reconnect_expired = true;
+                std::cerr
+                    << session_client_label(client)
+                    << " did not come back; the others carry on\n";
             }
             ++i;
             continue;

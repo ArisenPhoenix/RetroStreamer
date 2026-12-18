@@ -117,6 +117,7 @@ void reset_reconnected_session_client(
     client.lifecycle.last_seen = std::chrono::steady_clock::now();
     client.lifecycle.disconnected_at = {};
     client.lifecycle.disconnect_reason.clear();
+    client.lifecycle.reconnect_expired = false;
     client.stream_preferences.applied_tier = plan.stream.video_tier;
     client.stream_preferences.applied_size = plan.stream.video_size;
     client.stream_preferences.applied_feel = plan.stream.video_feel;

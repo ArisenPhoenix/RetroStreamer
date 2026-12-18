@@ -144,6 +144,41 @@ std::uint8_t requested_player_count(const SessionPlan& plan) {
     return static_cast<std::uint8_t>(std::min<std::uint16_t>(total, UINT8_MAX));
 }
 
+std::uint8_t present_player_count(const SessionPlan& plan) {
+    std::uint16_t total = plan.host_hello.has_value() ? plan.host_hello->requested_players : 0;
+    for (const auto& client : plan.clients) {
+        if (client.lifecycle.connection_state == SessionConnectionState::Connected &&
+            client.lifecycle.stream.open()) {
+            total += client.hello.requested_players;
+        }
+    }
+    return static_cast<std::uint8_t>(std::min<std::uint16_t>(total, UINT8_MAX));
+}
+
+bool enough_players_present(const SessionPlan& plan) {
+    const auto needed = plan.game.session_mode == GameSessionMode::Multiplayer ? 2 : 1;
+    return present_player_count(plan) >= needed;
+}
+
+void drop_lost_clients_at_startup(SessionPlan& plan) {
+    std::string lost_players;
+    for (auto& client : plan.clients) {
+        if (!client.lifecycle.stream.peer_closed()) {
+            continue;
+        }
+        if (client.lifecycle.stream.open()) {
+            std::cerr << session_client_label(client) << " disconnected while the session was starting\n";
+            client.lifecycle.stream = TcpStream{};
+        }
+        if (client_is_seated_player(client)) {
+            lost_players += (lost_players.empty() ? "" : ", ") + client.info.username;
+        }
+    }
+    if (!lost_players.empty() && !enough_players_present(plan)) {
+        throw std::runtime_error("not enough players left to start: " + lost_players + " disconnected");
+    }
+}
+
 ActiveSessionInfo active_session_info_for(
     const SessionPlan& plan,
     bool video_enabled,
@@ -222,6 +257,24 @@ void send_error_to_session_clients(SessionPlan& plan, std::string_view message) 
     }
 }
 
+namespace {
+
+void send_or_close(SessionClientConnection& client, const ByteBuffer& packet) {
+    if (!client.lifecycle.stream.open()) {
+        return;
+    }
+    try {
+        client.lifecycle.stream.send_packet(packet);
+    } catch (const std::exception& error) {
+        std::cerr
+            << "Lost connection to " << session_client_label(client) << ": "
+            << error.what() << '\n';
+        client.lifecycle.stream = TcpStream{};
+    }
+}
+
+} // namespace
+
 void send_session_ready_to_clients(SessionPlan& plan) {
     const auto ready = SessionReady{
         plan.game.selected_game_id,
@@ -230,7 +283,7 @@ void send_session_ready_to_clients(SessionPlan& plan) {
     };
 
     for (auto& client : plan.clients) {
-        client.lifecycle.stream.send_packet(serialize_packet(ready));
+        send_or_close(client, serialize_packet(ready));
     }
 }
 
@@ -242,7 +295,7 @@ void send_session_starting_to_clients(SessionPlan& plan) {
     };
 
     for (auto& client : plan.clients) {
-        client.lifecycle.stream.send_packet(serialize_packet(starting));
+        send_or_close(client, serialize_packet(starting));
     }
 }
 
@@ -250,7 +303,7 @@ void send_media_endpoint_to_client(SessionPlan& plan, ClientId client_id, const 
     for (auto& client : plan.clients) {
         if (client.info.client_id == client_id && (client.hello.wants_video || client.hello.wants_audio)) {
             client.media.endpoint = endpoint;
-            client.lifecycle.stream.send_packet(serialize_packet(endpoint));
+            send_or_close(client, serialize_packet(endpoint));
             return;
         }
     }
@@ -474,16 +527,22 @@ void assign_seats_welcome_and_save_username(SessionPlan& plan) {
         welcome.max_players_for_client = MaxPlayersPerClient;
         welcome.host_is_player = plan.host_hello.has_value();
         welcome.udp_session_token = client.info.udp_session_token;
-        client.lifecycle.stream.send_packet(serialize_packet(welcome));
-        client.lifecycle.stream.send_packet(serialize_packet(plan.seats));
+        send_or_close(client, serialize_packet(welcome));
+        send_or_close(client, serialize_packet(plan.seats));
     }
     send_session_ready_to_clients(plan);
+    try {
+        drop_lost_clients_at_startup(plan);
+    } catch (const std::exception& error) {
+        send_error_to_session_clients(plan, error.what());
+        throw;
+    }
 
     if (plan.host_hello.has_value() && !plan.host_hello->username.empty()) {
         plan.game.save_username = plan.host_hello->username;
     }
     for (const auto& client : plan.clients) {
-        if (client.hello.requested_players > 0) {
+        if (client.hello.requested_players > 0 && client.lifecycle.stream.open()) {
             if (plan.game.save_username.empty()) {
                 plan.game.save_username = client.info.username;
             }

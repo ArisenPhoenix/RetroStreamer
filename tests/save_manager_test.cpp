@@ -96,7 +96,10 @@ void make_saves(const fs::path& user) {
     write(user / "saves" / "mGBA" / "Hopper v1.1.srm", std::string(31, 'a'));
     write(user / "saves" / "Gambatte" / "Unknown Cart.srm", std::string(32, 'a'));
     write(user / "saves" / "loose.dsv", std::string(33, 'a'));
-    write(user / "states" / "Creature Green.state1", "x");
+    for (const char* ending : {".state", ".state1", ".state.auto", ".state.png", " II.state",
+                               " II.state.png", ".hack.state"}) {
+        write(user / "states" / (std::string("Creature Green") + ending), "x");
+    }
     write(user / "states" / "Unknown Cart.state", "x");
 
     write(user / kDolphin / "GC" / "USA" / "Card A" / "01-GAAE-Space.gci", gci("GAAE", "Space"));
@@ -202,8 +205,15 @@ void test_deleting_one_game(const fs::path& root) {
 
     drop("file:mGBA/Creature Green.srm");
     require(!fs::exists(user / "saves" / "mGBA" / "Creature Green.rtc"), "its clock file goes too");
-    require(!fs::exists(user / "states" / "Creature Green.state1"), "its state goes too");
-    require(fs::exists(user / "states" / "Unknown Cart.state"), "another game's state stays");
+    std::vector<std::string> states;
+    for (const auto& entry : fs::directory_iterator(user / "states")) {
+        states.push_back(entry.path().filename().string());
+    }
+    std::sort(states.begin(), states.end());
+    require_listed(states,
+                   {"Creature Green II.state", "Creature Green II.state.png",
+                    "Creature Green.hack.state", "Unknown Cart.state"},
+                   "only its own states go, not those of games whose name starts the same");
 
     drop("gamecube:gci:GAAE");
     require(fs::exists(user / kDolphin / "GC" / "USA" / "Card A" / "01-GBBE-Boats.gci"),

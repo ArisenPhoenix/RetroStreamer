@@ -309,7 +309,9 @@ void delete_file_game(
         remove_path_best_effort(primary);
     }
 
-    // Matching RetroArch states (flat under states/).
+    // Its RetroArch states, flat under states/: ".state", ".state1", ".state.auto" and their
+    // ".png" previews. Matching the name alone would also take "Title II" along with "Title".
+    const auto state_prefix = stem + ".state";
     const auto states = user_dir / "states";
     if (std::filesystem::is_directory(states, ec)) {
         for (const auto& entry : std::filesystem::directory_iterator(states, ec)) {
@@ -317,7 +319,7 @@ void delete_file_game(
                 continue;
             }
             const auto name = entry.path().filename().string();
-            if (name.rfind(stem, 0) == 0) {
+            if (name.rfind(state_prefix, 0) == 0) {
                 remove_path_best_effort(entry.path());
             }
         }

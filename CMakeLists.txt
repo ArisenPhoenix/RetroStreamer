@@ -513,6 +513,7 @@ if(ARCHSTREAMER_BUILD_HOST)
     else()
         target_sources(archstreamer_emulators PRIVATE
             src/host/emulators/linux_emulator_orphan_reaper.cpp
+            src/host/emulators/linux_process_snapshot.cpp
             src/host/emulators/nds/posix_melonds_runtime.cpp
             src/host/emulators/posix_retroarch_process.cpp
             src/host/emulators/retroarch_resolve.cpp
@@ -552,10 +553,20 @@ if(ARCHSTREAMER_BUILD_HOST)
     # What other processes need from a host: its settings, live sessions and profiles.
     add_library(archstreamer_admin
         src/host/admin/cadence_session_events.cpp
+        src/host/admin/host_admin.cpp
         src/host/admin/host_app_config.cpp
         src/host/admin/save_active_sessions.cpp
         src/host/admin/user_controls_db.cpp
     )
+    if(WIN32)
+        target_sources(archstreamer_admin PRIVATE
+            src/host/admin/windows_host_runner_process.cpp
+        )
+    else()
+        target_sources(archstreamer_admin PRIVATE
+            src/host/admin/linux_host_runner_process.cpp
+        )
+    endif()
     target_link_libraries(archstreamer_admin
         PUBLIC
             archstreamer_audio
@@ -635,7 +646,6 @@ if(ARCHSTREAMER_BUILD_HOST)
     add_library(archstreamer_host
         src/host/host_app.cpp
     )
-    target_compile_definitions(archstreamer_host PUBLIC ARCHSTREAMER_HAS_HOST=1)
     target_link_libraries(archstreamer_host
         PUBLIC
             archstreamer_lobby
@@ -665,6 +675,10 @@ if(ARCHSTREAMER_BUILD_HOST)
         target_link_libraries(process_environment_test PRIVATE archstreamer_contracts)
         add_test(NAME process_environment COMMAND process_environment_test)
         set_tests_properties(process_environment PROPERTIES TIMEOUT 15)
+        add_executable(host_admin_test tests/host_admin_test.cpp)
+        target_link_libraries(host_admin_test PRIVATE archstreamer_admin)
+        add_test(NAME host_admin COMMAND host_admin_test)
+        set_tests_properties(host_admin PROPERTIES TIMEOUT 60)
         add_executable(gpu_selection_test tests/gpu_selection_test.cpp)
         target_link_libraries(gpu_selection_test PRIVATE archstreamer_gpu)
         add_test(NAME gpu_selection COMMAND gpu_selection_test)
@@ -868,7 +882,10 @@ if(Qt6Widgets_FOUND)
             Qt6::Network
     )
     if(ARCHSTREAMER_BUILD_HOST)
-        target_link_libraries(archstreamer_gui PRIVATE archstreamer_host)
+        # The GUI runs host_runner as its own process, so it links only what it
+        # needs to configure and watch one.
+        target_compile_definitions(archstreamer_gui PRIVATE ARCHSTREAMER_HAS_HOST=1)
+        target_link_libraries(archstreamer_gui PRIVATE archstreamer_admin)
     endif()
     if(WIN32)
         # Keep SDL2 next to the GUI for controller listing / sessions.

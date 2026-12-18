@@ -21,11 +21,11 @@ Already separate: `archstreamer_core`, `archstreamer_controller`,
 `archstreamer_client`, `archstreamer_contracts`, `archstreamer_emulator_ipc`,
 `archstreamer_gpu`, `archstreamer_audio`, `archstreamer_video`, `archstreamer_gst`
 and its worker, `archstreamer_input`, `archstreamer_emulators`,
-`archstreamer_catalog`, `archstreamer_session`, `archstreamer_lobby`,
+`archstreamer_catalog`, `archstreamer_admin`, `archstreamer_session`, `archstreamer_lobby`,
 `archstreamer_pad_access`, and `runtime_cadence`.
 
 `archstreamer_host` is now only `host_app`, which puts the parts together at
-startup. `archstreamer_session` is the largest library, about 13,600 lines.
+startup. `archstreamer_session` is the largest library, about 12,000 lines.
 
 ## Target libraries
 
@@ -41,9 +41,10 @@ lists. CMake names take the `archstreamer_` prefix.
 | `audio` (exists) | Audio taps and fan-out | `contracts`, `gst` | 10 | 1,721 |
 | `video` (exists) | Virtual displays, capture, media server | `contracts`, `gst`, `audio`, `gpu` | 22 | 4,632 |
 | `input` (exists) | Virtual pads, keyboard, pad isolation | `contracts`, `controller`, `emulator_ipc` | 32 | 6,489 |
-| `emulators` (exists) | Emulator backends, config writers, process launch | `contracts`, `gpu`, `input`, `emulator_ipc` | 86 | 11,112 |
+| `emulators` (exists) | Emulator backends, config writers, process launch | `contracts`, `gpu`, `input`, `emulator_ipc` | 88 | 10,959 |
 | `catalog` (exists) | Game catalog, game metadata, saves, user credentials | `contracts`, `emulators` | 17 | 7,232 |
-| `session` (exists) | Running sessions, joining and reconnecting, launch assembly, stores | everything above | 64 | 13,623 |
+| `admin` (exists) | What the GUI needs from a host: settings, GPU choices, host process control, live sessions, profile controls | everything above except `gst` and `emulator_ipc` | 13 | 1,939 |
+| `session` (exists) | Running sessions, joining and reconnecting, launch assembly, stores | everything above | 56 | 12,032 |
 | `lobby` (exists) | Accepting control connections, gathering clients | everything above | 6 | 892 |
 | `host` (exists) | Startup | everything above | 2 | 735 |
 
@@ -142,11 +143,13 @@ Done:
   `launch_environment_test` link only `archstreamer_session` and the client.
 - Removed `poll_active_session_joins`, which nothing called.
 - `cadence_resource_lease` takes `MediaConfig` instead of the whole `HostAppConfig`.
+- The GUI has one way into the host, `archstreamer_admin`. It links that instead of
+  `archstreamer_host` and may include only `host/admin/` and `host/catalog/`, which
+  `check_layers.py` now enforces for `src/gui`. `host_admin_test` links only
+  `archstreamer_admin`.
 
 Still to do:
 
-- Give the GUI a narrow host interface. It currently includes about 16 host
-  headers directly.
 - Split the largest files where a clear boundary exists: `control_monitor.cpp`
   and `active_session_slot.cpp` here, `save_manager.cpp` in catalog, and
   `gstreamer_media_server.cpp` in video.

@@ -51,6 +51,7 @@ boundaries:
 - [host/emulators](include/host/emulators/ARCHITECTURE.md): emulator backends, config, processes, and save profiles.
 - [host/catalog](include/host/catalog/ARCHITECTURE.md): game catalog, metadata, saves, and user credentials.
 - [host/console](include/host/console/ARCHITECTURE.md): launch content resolution.
+- [host/admin](include/host/admin/ARCHITECTURE.md): what the GUI uses to configure and watch a host.
 - [host/db](include/host/db/ARCHITECTURE.md): persistence APIs.
 - [host/video](include/host/video/ARCHITECTURE.md): present surfaces and outbound video.
 - [host/audio](include/host/audio/ARCHITECTURE.md): streaming audio taps.

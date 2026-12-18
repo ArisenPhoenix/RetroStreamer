@@ -2,9 +2,7 @@
 
 #include "common/catalog_paths.hpp"
 #include "common/platform/paths.hpp"
-#include "host/catalog/game_catalog_scanner.hpp"
-#include "host/emulators/libretro_core_registry.hpp"
-#include "host/emulators/save_profile.hpp"
+#include "host/admin/host_admin.hpp"
 
 #include <QLabel>
 #include <QLineEdit>
@@ -26,7 +24,7 @@ PathRootDefaults default_path_roots() {
     defaults.art_root = QString::fromUtf8(DefaultArtRoot);
     defaults.rom_root = QString::fromUtf8(DefaultRomRoot);
     defaults.meta_root = QString::fromUtf8(DefaultMetaRoot);
-    defaults.save_root = QString::fromStdString(default_save_profile_root().string());
+    defaults.save_root = QString::fromStdString(default_host_save_root().string());
     if (const char* configured = std::getenv("ARCHSTREAMER_HOST_CONFIG");
         configured != nullptr && configured[0] != '\0') {
         defaults.host_config = QString::fromUtf8(configured);
@@ -84,10 +82,7 @@ void create_host_path_rows(PathsPanel& panel, QWidget* parent) {
 std::vector<GameArtImportTarget> scan_art_import_targets(
     const std::filesystem::path& rom_root,
     const std::filesystem::path& meta_root) {
-    const auto catalog = scan_game_catalog(
-        rom_root,
-        LibretroCoreRegistry::ubuntu_defaults(),
-        meta_root);
+    const auto catalog = scan_host_catalog(rom_root, meta_root);
     const auto list = catalog.list();
     std::vector<GameArtImportTarget> targets;
     targets.reserve(list.games.size());

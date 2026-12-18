@@ -16,6 +16,7 @@ The main buckets are:
 - `catalog/`: game catalog, game metadata, saves, and user credentials.
 - `console/`: launch content resolution.
 - `emulators/`: emulator backends, config, processes, and save profiles.
+- `admin/`: settings, process control and live-session access for the GUI.
 - `db/`: database-backed persistence APIs.
 - `video/`: present surfaces and outbound video. GStreamer encode commands
   live in `video/gst/` (`archstreamer_gst`).

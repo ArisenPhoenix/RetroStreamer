@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Check host includes against the library layout in docs/library-split-plan.md.
+"""Check host and GUI includes against the library layout in docs/library-split-plan.md.
 
-Every host file maps to one library, and a library may only include the ones
-listed for it. Prints each include that breaks that and exits 1 if there are any.
+Every file maps to one library, and a library may only include the ones listed
+for it. Prints each include that breaks that and exits 1 if there are any.
 """
 
 import collections
@@ -27,10 +27,13 @@ ALLOWED = {
 }
 for _top in ("session", "lobby", "host"):
     ALLOWED[_top] = set(ALLOWED) | {"controller"}
+# The GUI runs host_runner as a separate process and never uses its internals.
+ALLOWED["gui"] = {"admin", "catalog", "controller"}
 
 # First match wins. Paths are relative to src/ or include/.
 RULES = [
     (r"client/(sdl2_)?controller_(backend|manager)", "controller"),
+    (r"gui/|tools/archstreamer_gui\.", "gui"),
     (r"host/contracts/", "contracts"),
     (r"host/video/gst/", "gst"),
     (r"host/emulator_ipc/", "emulator_ipc"),
@@ -55,11 +58,13 @@ def library(path):
 def main():
     violations = collections.defaultdict(list)
     lines = collections.Counter()
-    for base in ("src", "include"):
-        for path in sorted((ROOT / base / "host").rglob("*")):
+    for base, folder in (("src", "host"), ("include", "host"), ("src", "gui"), ("src", "tools")):
+        for path in sorted((ROOT / base / folder).rglob("*")):
             if path.suffix not in {".c", ".cpp", ".hpp"}:
                 continue
             owner = library(path.relative_to(ROOT / base).as_posix())
+            if owner is None:
+                continue  # a command-line tool
             text = path.read_text(encoding="utf-8", errors="replace")
             lines[owner] += text.count("\n")
             for include in re.findall(r'^\s*#include "([^"]+)"', text, re.M):

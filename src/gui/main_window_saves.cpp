@@ -6,13 +6,10 @@
 #ifdef ARCHSTREAMER_HAS_HOST
 #include "archstreamer/runtime_cadence/cadence.hpp"
 #include "host/catalog/game_catalog.hpp"
-#include "host/catalog/game_catalog_scanner.hpp"
 #include "host/catalog/game_meta_store.hpp"
-#include "host/emulators/libretro_core_registry.hpp"
+#include "host/admin/host_admin.hpp"
 #include "host/admin/save_active_sessions.hpp"
 #include "host/catalog/save_manager.hpp"
-#include "host/emulators/save_profile.hpp"
-#include "host/emulators/ps2_memcard.hpp"
 #endif
 
 #include <QAbstractItemView>
@@ -499,7 +496,7 @@ void MainWindow::start_ps2_memcard_prewarm() {
     ps2_prewarm_thread_ = std::thread([this, root = save_root_path()] {
         QString failure;
         try {
-            ps2_memcard_prewarm(list_ps2_memcard_images(root));
+            load_ps2_save_sizes(root);
         } catch (const std::exception& error) {
             failure = QString::fromUtf8(error.what());
         }
@@ -634,10 +631,7 @@ void MainWindow::refresh_saves_browser() {
         std::optional<GameCatalog> scanned;
         if (!rom.empty()) {
             // Syncs game_meta; Users tab treats the meta DB as authoritative.
-            scanned = scan_game_catalog(
-                rom,
-                LibretroCoreRegistry::ubuntu_defaults(),
-                meta_root_path());
+            scanned = scan_host_catalog(rom, meta_root_path());
         }
         saves_hints_ = hints_from_meta_store();
         // Bootstrap only when the meta DB is empty (first run / open failure).
@@ -799,7 +793,7 @@ void MainWindow::refresh_saves_browser_list() {
         row.save_stem_mismatch = game.save_stem_mismatch;
         row.expected_save_stem = QString::fromStdString(game.expected_save_stem);
         row.display_name = name;
-        if (game.system_key == "ps2" && !ps2_memcard_scan_complete()) {
+        if (game.system_key == "ps2" && !ps2_save_sizes_loaded()) {
             // PS2 sizes come out of the memcard images. Until the background scan
             // lands they would all read "0 B", which looks like an empty save.
             row.size_text = QStringLiteral("…");

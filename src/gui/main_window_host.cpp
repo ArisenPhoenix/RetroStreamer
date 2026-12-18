@@ -48,13 +48,9 @@
 #include <utility>
 #ifdef ARCHSTREAMER_HAS_HOST
 #include "gui_host_runner.hpp"
-#include "host/emulators/emulator_orphan_reaper.hpp"
-#include "host/catalog/game_catalog_scanner.hpp"
-#include "host/gpu/gpu_select.hpp"
+#include "host/admin/host_admin.hpp"
 #include "host/admin/host_app_config.hpp"
-#include "host/contracts/media.hpp"
-#include "host/emulators/save_profile.hpp"
-#include "host/emulators/standalone_emulator.hpp"
+#include "host/admin/host_runner_process.hpp"
 #endif
 
 #if defined(ARCHSTREAMER_HAS_HOST) && defined(Q_OS_LINUX)
@@ -438,9 +434,8 @@ void MainWindow::load_host_games() {
             return;
         }
         std::vector<archstreamer::CatalogScanIssue> scan_issues;
-        const auto catalog = archstreamer::scan_game_catalog(
+        const auto catalog = archstreamer::scan_host_catalog(
             rom_root,
-            archstreamer::LibretroCoreRegistry::ubuntu_defaults(),
             meta_root,
             &scan_issues);
         const auto list = catalog.list();
@@ -508,26 +503,28 @@ void MainWindow::load_host_games() {
                                    .arg(scan_issues.size())),
                 GuiLogLevel::Quiet);
         }
-        if (archstreamer::ryujinx_runtime_available()) {
-            if (const auto ryu = archstreamer::resolve_ryujinx(); ryu.has_value()) {
+        const auto switch_runtime = archstreamer::switch_runtime_status();
+        using SwitchRuntimeKind = archstreamer::SwitchRuntimeStatus::Kind;
+        if (switch_runtime.kind == SwitchRuntimeKind::Ryujinx) {
+            if (!switch_runtime.path.empty()) {
                 append_log(
                     host_log_,
                     QString("Switch runtime: Ryujinx (%1) — preferred for Link/LDN")
-                        .arg(QString::fromStdString(ryu->path.string())));
+                        .arg(QString::fromStdString(switch_runtime.path.string())));
             }
-        } else if (archstreamer::yuzu_runtime_available()) {
+        } else if (switch_runtime.kind == SwitchRuntimeKind::Yuzu) {
             append_log(
                 host_log_,
                 QString("Switch runtime: Yuzu (fallback). Install Ryujinx for Local Wireless Link."),
                 GuiLogLevel::Quiet);
             append_log(
                 host_log_,
-                QString::fromStdString(archstreamer::ryujinx_unavailable_message()),
+                QString::fromStdString(switch_runtime.unavailable_reason),
                 GuiLogLevel::Quiet);
         } else {
             append_log(
                 host_log_,
-                QString::fromStdString(archstreamer::switch_runtime_unavailable_message()),
+                QString::fromStdString(switch_runtime.unavailable_reason),
                 GuiLogLevel::Quiet);
         }
     } catch (const std::exception& error) {

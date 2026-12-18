@@ -1,7 +1,7 @@
 #include "host/lobby/lobby.hpp"
 
 #include "host/user/controls_db_sync.hpp"
-#include "host/emulators/emulator_orphan_reaper.hpp"
+#include "host/admin/host_runner_process.hpp"
 #include "host/lobby/control_accept.hpp"
 #include "host/video/capture_launch_environment.hpp"
 #include "host/admin/save_active_sessions.hpp"

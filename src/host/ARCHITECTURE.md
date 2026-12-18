@@ -10,6 +10,7 @@ in child directories:
 - `catalog/`: game catalog, game metadata, saves, and user credentials.
 - `console/`: launch content resolution.
 - `emulators/`: emulator backends, config, processes, and save profiles.
+- `admin/`: settings, process control and live-session access for the GUI.
 - `db/`: persistence stores.
 - `video/`: present surfaces and video capture/encode.
 - `audio/`: streaming audio taps.

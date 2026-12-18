@@ -9,6 +9,7 @@ Concern-specific implementation should live in child directories:
 - `catalog/`: game catalog, game metadata, saves, and user credentials.
 - `console/`: launch content resolution.
 - `emulators/`: emulator backends, config, and save profiles.
+- `admin/`: settings, process control and live-session access for the GUI.
 - `db/`: persistence implementations.
 - `video/`: present surfaces and video pipelines.
 - `audio/`: streaming audio taps.

@@ -10,7 +10,8 @@ This library owns:
   config writer);
 - standalone emulator descriptions;
 - save-profile resolution and console-specific save handling;
-- emulator process reaping (`emulator_orphan_reaper.hpp`);
+- emulator process reaping (`emulator_orphan_reaper.hpp`) and the Linux process
+  list behind it (`linux_process_snapshot.hpp`);
 - system-specific subdirectories such as `switch/` and `nds/`.
 
 It should not own session admission, active connection state, or present/audio

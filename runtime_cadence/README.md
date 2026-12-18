@@ -127,7 +127,7 @@ SQLite DB — see [docs/game_meta.md](../docs/game_meta.md)
 
 ## Session events
 
-Recorded via `host/cadence_session_events.hpp` (soft-fail; never blocks play).
+Recorded via `host/admin/cadence_session_events.hpp` (soft-fail; never blocks play).
 
 | Kind | When | Fields |
 |------|------|--------|

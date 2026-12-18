@@ -38,10 +38,8 @@
 #include <iostream>
 #include <optional>
 #ifdef ARCHSTREAMER_HAS_HOST
-#include "host/gpu/gpu_select.hpp"
+#include "host/admin/host_admin.hpp"
 #include "host/admin/host_app_config.hpp"
-#include "host/contracts/media.hpp"
-#include "host/emulators/standalone_emulator.hpp"
 #endif
 
 
@@ -65,8 +63,8 @@ void MainWindow::populate_gpu_combo(QComboBox* combo, const QString& previous) {
     combo->clear();
     combo->addItem("Auto (most performant)", QStringLiteral("auto"));
     try {
-        const auto devices = archstreamer::list_render_gpus();
-        for (const auto& device : devices) {
+        const auto choices = archstreamer::list_host_gpus();
+        for (const auto& device : choices.gpus) {
             QString label = QString::fromStdString(device.name);
             if (device.memory_mib > 0) {
                 label += QString(" (%1 MiB)").arg(device.memory_mib);
@@ -74,13 +72,12 @@ void MainWindow::populate_gpu_combo(QComboBox* combo, const QString& previous) {
             label += QString(" [%1]").arg(QString::fromStdString(device.id));
             combo->addItem(label, QString::fromStdString(device.id));
         }
-        if (!devices.empty()) {
-            const auto& preferred = archstreamer::preferred_render_gpu(devices);
+        if (!choices.gpus.empty()) {
             combo->setItemText(
                 0,
                 QString("Auto → %1 [%2]")
-                    .arg(QString::fromStdString(preferred.name))
-                    .arg(QString::fromStdString(preferred.id)));
+                    .arg(QString::fromStdString(choices.auto_name))
+                    .arg(QString::fromStdString(choices.auto_id)));
         }
     } catch (const std::exception& error) {
         if (settings_log_ != nullptr) {
@@ -109,17 +106,11 @@ void MainWindow::update_separate_render_gpu_visibility() {
     if (settings_separate_render_gpu_ == nullptr) {
         return;
     }
-    int discrete = 0;
+    bool can_split = false;
     try {
-        for (const auto& device : archstreamer::list_render_gpus()) {
-            if (device.nvidia_index >= 0 || device.id.rfind("mesa:", 0) == 0) {
-                ++discrete;
-            }
-        }
+        can_split = archstreamer::list_host_gpus().can_split_render;
     } catch (...) {
-        discrete = 0;
     }
-    const bool can_split = discrete >= 2;
     settings_separate_render_gpu_->setVisible(can_split);
     if (!can_split && settings_separate_render_gpu_->isChecked()) {
         const QSignalBlocker blocker(settings_separate_render_gpu_);

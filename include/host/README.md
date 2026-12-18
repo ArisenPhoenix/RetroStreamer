@@ -11,6 +11,7 @@ directory:
 - `catalog/`: game catalog, game metadata, saves, and user credentials.
 - `console/`: launch content resolution.
 - `emulators/`: emulator backends, config, and save profiles.
+- `admin/`: settings, process control and live-session access for the GUI.
 - `db/`: persistence stores and database-backed state.
 - `video/`: present surfaces and outbound video.
 - `audio/`: streaming audio taps.

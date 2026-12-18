@@ -1,18 +1,16 @@
 #include "host/emulators/emulator_orphan_reaper.hpp"
 
+#include "host/emulators/linux_process_snapshot.hpp"
 #include "host/emulators/standalone_emulator.hpp"
 
 #include <algorithm>
 #include <chrono>
-#include <cctype>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <map>
 #include <mutex>
 #include <set>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -29,24 +27,6 @@ constexpr const char* kSessionTokenEnv = "ARCHSTREAMER_SLOT_TOKEN";
 
 std::mutex g_live_tokens_mutex;
 std::set<std::string> g_live_tokens;
-
-struct ProcEntry {
-    pid_t pid = 0;
-    pid_t ppid = 0;
-    pid_t pgid = 0;
-    std::string cmdline;
-    std::string exe_name;
-};
-
-std::string_view strip_deleted_suffix(std::string_view name) {
-    // After a rebuild, /proc/<pid>/exe often ends with " (deleted)".
-    constexpr std::string_view kDeleted = " (deleted)";
-    if (name.size() > kDeleted.size() &&
-        name.substr(name.size() - kDeleted.size()) == kDeleted) {
-        name.remove_suffix(kDeleted.size());
-    }
-    return name;
-}
 
 bool name_matches_owner(std::string_view name) {
     name = strip_deleted_suffix(name);
@@ -66,147 +46,6 @@ bool is_owner_process(const ProcEntry& entry) {
     }
     const auto first = entry.cmdline.substr(0, entry.cmdline.find(' '));
     return name_matches_owner(std::filesystem::path(first).filename().string());
-}
-
-bool is_host_runner(const ProcEntry& entry) {
-    const auto exe = strip_deleted_suffix(entry.exe_name);
-    if (exe == "host_runner" || exe == "host_runner.exe") {
-        return true;
-    }
-    // argv0 / flatpak-spawn wrappers still mention the binary name.
-    const auto first = entry.cmdline.substr(0, entry.cmdline.find(' '));
-    const auto base = std::filesystem::path(first).filename().string();
-    return strip_deleted_suffix(base) == "host_runner" ||
-        strip_deleted_suffix(base) == "host_runner.exe";
-}
-
-bool is_gui_process(const ProcEntry& entry) {
-    const auto exe = strip_deleted_suffix(entry.exe_name);
-    if (exe == "archstreamer_gui" || exe == "archstreamer_gui.exe") {
-        return true;
-    }
-    const auto first = entry.cmdline.substr(0, entry.cmdline.find(' '));
-    const auto base = std::filesystem::path(first).filename().string();
-    return strip_deleted_suffix(base) == "archstreamer_gui" ||
-        strip_deleted_suffix(base) == "archstreamer_gui.exe";
-}
-
-/** Value following `flag` in a snapshot cmdline, or empty when absent. */
-std::string cmdline_value(const std::string& cmdline, std::string_view flag) {
-    // read_cmdline() joins argv with spaces; ports and GPU ids never contain one.
-    std::istringstream in(cmdline);
-    std::string token;
-    while (in >> token) {
-        if (token == flag) {
-            std::string value;
-            return (in >> value) ? value : std::string{};
-        }
-    }
-    return {};
-}
-
-int live_gui_owner_from_cmdline(
-    const std::string& cmdline,
-    const std::map<pid_t, const ProcEntry*>& by_pid) {
-    const auto owner = cmdline_value(cmdline, "--owner-gui-pid");
-    if (owner.empty()) {
-        return 0;
-    }
-    char* end = nullptr;
-    const auto parsed = std::strtol(owner.c_str(), &end, 10);
-    if (end == owner.c_str() || parsed <= 1) {
-        return 0;
-    }
-    const auto it = by_pid.find(static_cast<pid_t>(parsed));
-    if (it == by_pid.end() || !is_gui_process(*it->second)) {
-        return 0;
-    }
-    return static_cast<int>(it->second->pid);
-}
-
-int cmdline_port_value(const std::string& cmdline, std::string_view flag) {
-    const auto value = cmdline_value(cmdline, flag);
-    if (value.empty()) {
-        return 0;
-    }
-    char* end = nullptr;
-    const auto parsed = std::strtol(value.c_str(), &end, 10);
-    if (end != value.c_str() && parsed > 0 && parsed <= 65535) {
-        return static_cast<int>(parsed);
-    }
-    return 0;
-}
-
-bool any_other_live_host(const std::vector<ProcEntry>& entries, pid_t self) {
-    return std::any_of(entries.begin(), entries.end(), [self](const ProcEntry& entry) {
-        return entry.pid != self && is_host_runner(entry);
-    });
-}
-
-std::string read_cmdline(const std::filesystem::path& proc_dir) {
-    std::ifstream in(proc_dir / "cmdline", std::ios::binary);
-    if (!in) {
-        return {};
-    }
-    std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    std::replace(raw.begin(), raw.end(), '\0', ' ');
-    return raw;
-}
-
-bool read_stat_ids(const std::filesystem::path& proc_dir, pid_t& ppid, pid_t& pgid) {
-    std::ifstream in(proc_dir / "stat");
-    if (!in) {
-        return false;
-    }
-    std::string line;
-    std::getline(in, line);
-    // comm (field 2) is parenthesized and may contain spaces; parse after the last ')'.
-    const auto close = line.rfind(')');
-    if (close == std::string::npos) {
-        return false;
-    }
-    // Remaining fields: state ppid pgrp ...
-    char state = 0;
-    int parsed_ppid = 0;
-    int parsed_pgid = 0;
-    if (std::sscanf(line.c_str() + close + 1, " %c %d %d", &state, &parsed_ppid, &parsed_pgid) != 3) {
-        return false;
-    }
-    ppid = parsed_ppid;
-    pgid = parsed_pgid;
-    return true;
-}
-
-std::string read_exe_name(const std::filesystem::path& proc_dir) {
-    std::error_code ec;
-    const auto target = std::filesystem::read_symlink(proc_dir / "exe", ec);
-    if (ec) {
-        return {};
-    }
-    return std::string(strip_deleted_suffix(target.filename().string()));
-}
-
-std::vector<ProcEntry> snapshot_processes() {
-    std::vector<ProcEntry> entries;
-    std::error_code ec;
-    for (const auto& dir : std::filesystem::directory_iterator("/proc", ec)) {
-        if (ec) {
-            break;
-        }
-        const auto name = dir.path().filename().string();
-        if (name.empty() || !std::all_of(name.begin(), name.end(), ::isdigit)) {
-            continue;
-        }
-        ProcEntry entry;
-        entry.pid = static_cast<pid_t>(std::stol(name));
-        if (!read_stat_ids(dir.path(), entry.ppid, entry.pgid)) {
-            continue;
-        }
-        entry.cmdline = read_cmdline(dir.path());
-        entry.exe_name = read_exe_name(dir.path());
-        entries.push_back(std::move(entry));
-    }
-    return entries;
 }
 
 bool has_live_owner_ancestor(
@@ -289,70 +128,6 @@ std::string read_environ_token(const std::filesystem::path& environ_path) {
 }
 
 } // namespace
-
-bool other_host_runner_alive() {
-    return any_other_live_host(snapshot_processes(), getpid());
-}
-
-std::vector<HostRunnerProcess> list_host_runner_processes(int ignore_pid) {
-    const auto self = getpid();
-    const auto entries = snapshot_processes();
-    std::map<pid_t, const ProcEntry*> by_pid;
-    for (const auto& entry : entries) {
-        by_pid.emplace(entry.pid, &entry);
-    }
-
-    // Bounded walk: /proc is a snapshot, so PID reuse could otherwise cycle.
-    const auto gui_ancestor_of = [&by_pid](pid_t pid) -> int {
-        for (int depth = 0; depth < 64 && pid > 1; ++depth) {
-            const auto it = by_pid.find(pid);
-            if (it == by_pid.end()) {
-                return 0;
-            }
-            if (is_gui_process(*it->second)) {
-                return static_cast<int>(it->second->pid);
-            }
-            pid = it->second->ppid;
-        }
-        return 0;
-    };
-
-    std::vector<HostRunnerProcess> found;
-    for (const auto& entry : entries) {
-        if (entry.pid == self || entry.pid == ignore_pid || !is_host_runner(entry)) {
-            continue;
-        }
-        HostRunnerProcess proc;
-        proc.pid = static_cast<int>(entry.pid);
-        proc.owner_gui_pid = live_gui_owner_from_cmdline(entry.cmdline, by_pid);
-        if (proc.owner_gui_pid == 0) {
-            proc.owner_gui_pid = gui_ancestor_of(entry.ppid);
-        }
-        proc.owner_gui_exited = proc.owner_gui_pid == 0 &&
-            cmdline_port_value(entry.cmdline, "--owner-gui-pid") > 0;
-        proc.control_port = cmdline_port_value(entry.cmdline, "--control-port");
-        proc.input_port = cmdline_port_value(entry.cmdline, "--input-port");
-        proc.gpu = cmdline_value(entry.cmdline, "--gpu");
-        found.push_back(std::move(proc));
-    }
-    return found;
-}
-
-bool host_runner_alive(int pid) {
-    return pid > 1 && kill(static_cast<pid_t>(pid), 0) == 0;
-}
-
-void request_host_runner_stop(int pid) {
-    if (pid > 1) {
-        kill(static_cast<pid_t>(pid), SIGTERM);
-    }
-}
-
-void kill_host_runner(int pid) {
-    if (pid > 1) {
-        kill(static_cast<pid_t>(pid), SIGKILL);
-    }
-}
 
 int reap_orphaned_emulator_processes() {
     const auto data_root = default_archstreamer_data_root().string();

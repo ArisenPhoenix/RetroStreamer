@@ -337,8 +337,15 @@ std::vector<StreamBranchGroup> group_stream_branch_decisions(
     const std::vector<StreamBranchDecision>& decisions,
     const VideoEncodeSettings& trunk) {
     std::vector<StreamBranchGroup> groups;
-    StreamBranchGroup* trunk_group = nullptr;
 
+    auto find_trunk_group = [&]() -> StreamBranchGroup* {
+        for (auto& group : groups) {
+            if (group.is_trunk) {
+                return &group;
+            }
+        }
+        return nullptr;
+    };
     auto find_sample_group = [&](ClientId owner_id) -> StreamBranchGroup* {
         for (auto& group : groups) {
             if (!group.is_trunk && group.owner_client_id == owner_id) {
@@ -351,6 +358,8 @@ std::vector<StreamBranchGroup> group_stream_branch_decisions(
     for (const auto& decision : decisions) {
         if (decision.action == StreamBranchAction::TakeTrunk ||
             stream_branch_matches_trunk(decision.settings, trunk)) {
+            // Looked up each time: adding a sample group can move the others.
+            auto* trunk_group = find_trunk_group();
             if (trunk_group == nullptr) {
                 groups.push_back(StreamBranchGroup{});
                 trunk_group = &groups.back();

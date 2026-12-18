@@ -1,7 +1,7 @@
 #pragma once
 
 #include "common/protocol.hpp"
-#include "host/console/save_profile.hpp"
+#include "host/emulators/save_profile.hpp"
 
 #include <cstdint>
 #include <filesystem>

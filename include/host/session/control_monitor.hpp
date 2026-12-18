@@ -1,7 +1,7 @@
 #pragma once
 
 #include "common/protocol.hpp"
-#include "host/virtual/input_router.hpp"
+#include "host/input/input_router.hpp"
 #include "host/video/media_server.hpp"
 #include "host/session/lobby.hpp"
 

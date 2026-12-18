@@ -4,8 +4,8 @@
 #include "common/game_identity.hpp"
 #include "host/console/game_catalog_scanner.hpp"
 #include "host/db/game_meta_store.hpp"
-#include "host/console/ps2_memcard.hpp"
-#include "host/console/switch_save_share.hpp"
+#include "host/emulators/ps2_memcard.hpp"
+#include "host/emulators/switch_save_share.hpp"
 #include "host/user/user_credentials.hpp"
 
 #include <nlohmann/json.hpp>

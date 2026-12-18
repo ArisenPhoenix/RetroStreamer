@@ -1,10 +1,10 @@
 #pragma once
 
 #include "host/console/game_catalog.hpp"
-#include "host/console/retroarch_process.hpp"
-#include "host/console/retroarch_resolve.hpp"
-#include "host/console/save_profile.hpp"
-#include "host/virtual/pad_settings.hpp"
+#include "host/emulators/retroarch_process.hpp"
+#include "host/emulators/retroarch_resolve.hpp"
+#include "host/emulators/save_profile.hpp"
+#include "host/input/pad_settings.hpp"
 
 #include <filesystem>
 #include <string>

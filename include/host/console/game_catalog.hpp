@@ -1,7 +1,7 @@
 #pragma once
 
 #include "common/protocol.hpp"
-#include "host/console/retroarch_process.hpp"
+#include "host/emulators/retroarch_process.hpp"
 
 #include <filesystem>
 #include <functional>

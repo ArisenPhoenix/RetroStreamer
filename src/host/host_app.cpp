@@ -1,7 +1,7 @@
 #include "common/catalog_presenter.hpp"
 #include "common/cli_common.hpp"
 #include "common/participant_role.hpp"
-#include "host/console/emulator_orphan_reaper.hpp"
+#include "host/emulators/emulator_orphan_reaper.hpp"
 #include "host/console/game_catalog.hpp"
 #include "archstreamer/runtime_cadence/cadence.hpp"
 #include "host/session/active_session_slot.hpp"
@@ -17,13 +17,13 @@
 #include "host/video/capture_launch_environment.hpp"
 #include "host/host_launch_planner.hpp"
 #include "host/lobby/host_session_helpers.hpp"
-#include "host/virtual/input_router.hpp"
-#include "host/virtual/virtual_keyboard.hpp"
+#include "host/input/input_router.hpp"
+#include "host/input/virtual_keyboard.hpp"
 #include "host/hardware/local_controller_bridge.hpp"
-#include "host/virtual/network_input_receiver.hpp"
+#include "host/input/network_input_receiver.hpp"
 #include "host/hardware/default_host_platform.hpp"
 #ifndef _WIN32
-#include "host/virtual/linux_uinput_isolation.hpp"
+#include "host/input/linux_uinput_isolation.hpp"
 #endif
 #include "host/gpu/gpu_select.hpp"
 #include "host/session/backend_state.hpp"
@@ -33,7 +33,7 @@
 #include "host/video/capture_platform.hpp"
 #include "host/session/lobby.hpp"
 #include "host/session/runtime.hpp"
-#include "host/virtual/virtual_gamepad.hpp"
+#include "host/input/virtual_gamepad.hpp"
 
 #include <iostream>
 #include <optional>

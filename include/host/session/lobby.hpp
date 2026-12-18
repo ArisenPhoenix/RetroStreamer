@@ -5,10 +5,10 @@
 #include "host/contracts/client_info.hpp"
 #include "host/link_cable_backend.hpp"
 #include "host/link_coordinator.hpp"
-#include "host/virtual/soft_keyboard_host.hpp"
-#include "host/virtual/virtual_gamepad.hpp"
+#include "host/input/soft_keyboard_host.hpp"
+#include "host/input/virtual_gamepad.hpp"
 #include "host/emulator_ipc/retroarch_netcmd.hpp"
-#include "host/virtual/seat_manager.hpp"
+#include "host/input/seat_manager.hpp"
 
 #include <chrono>
 #include <cstdint>

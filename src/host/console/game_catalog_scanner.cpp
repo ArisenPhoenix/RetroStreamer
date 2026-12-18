@@ -4,8 +4,8 @@
 #include "common/m3m_playlist.hpp"
 #include "common/sha256.hpp"
 #include "host/db/game_meta_store.hpp"
-#include "host/console/nds/melonds_backend.hpp"
-#include "host/console/standalone_emulator.hpp"
+#include "host/emulators/nds/melonds_backend.hpp"
+#include "host/emulators/standalone_emulator.hpp"
 
 #include <nlohmann/json.hpp>
 

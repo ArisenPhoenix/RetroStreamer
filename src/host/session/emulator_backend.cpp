@@ -1,11 +1,11 @@
 #include "host/session/emulator_backend.hpp"
 
-#include "host/console/retroarch_config_writer.hpp"
+#include "host/emulators/retroarch_config_writer.hpp"
 #include "host/session/backend_state.hpp"
 #include "host/session/launch_assemble.hpp"
-#include "host/virtual/soft_keyboard_host.hpp"
-#include "host/console/switch/switch_backend.hpp"
-#include "host/virtual/virtual_keyboard.hpp"
+#include "host/input/soft_keyboard_host.hpp"
+#include "host/emulators/switch/switch_backend.hpp"
+#include "host/input/virtual_keyboard.hpp"
 
 #include <algorithm>
 #include <iostream>

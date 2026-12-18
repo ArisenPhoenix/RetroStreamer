@@ -3,8 +3,8 @@
 #include "client/controller_backend.hpp"
 #include "client/controller_manager.hpp"
 #include "common/protocol.hpp"
-#include "host/virtual/input_router.hpp"
-#include "host/virtual/virtual_gamepad.hpp"
+#include "host/input/input_router.hpp"
+#include "host/input/virtual_gamepad.hpp"
 
 #include <cstddef>
 #include <optional>

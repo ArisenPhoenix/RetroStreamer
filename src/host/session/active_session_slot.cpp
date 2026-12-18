@@ -14,9 +14,9 @@
 #include "host/contracts/launch.hpp"
 #include "host/link_cable_backend.hpp"
 #include "host/hardware/local_controller_bridge.hpp"
-#include "host/console/retroarch_config_writer.hpp"
+#include "host/emulators/retroarch_config_writer.hpp"
 #include "host/emulator_ipc/retroarch_netcmd.hpp"
-#include "host/console/retroarch_resolve.hpp"
+#include "host/emulators/retroarch_resolve.hpp"
 #include "host/db/save_active_sessions.hpp"
 #include "host/db/game_meta_store.hpp"
 #include "host/session/backend_state.hpp"
@@ -26,17 +26,17 @@
 #include "host/session/run_helpers.hpp"
 #include "host/audio/audio_channel.hpp"
 #include "host/session/launch_types.hpp"
-#include "host/console/switch/switch_backend.hpp"
-#include "host/console/switch/ryujinx_controls.hpp"
-#include "host/console/nds/melonds_backend.hpp"
-#include "host/virtual/virtual_joypad_resolve.hpp"
-#include "host/virtual/pad_plan.hpp"
+#include "host/emulators/switch/switch_backend.hpp"
+#include "host/emulators/switch/ryujinx_controls.hpp"
+#include "host/emulators/nds/melonds_backend.hpp"
+#include "host/input/virtual_joypad_resolve.hpp"
+#include "host/input/pad_plan.hpp"
 #include "host/video/virtual_display.hpp"
-#include "host/virtual/virtual_keyboard.hpp"
+#include "host/input/virtual_keyboard.hpp"
 #ifndef _WIN32
-#include "host/virtual/linux_uinput_isolation.hpp"
+#include "host/input/linux_uinput_isolation.hpp"
 #endif
-#include "host/virtual/soft_keyboard_host.hpp"
+#include "host/input/soft_keyboard_host.hpp"
 
 #include <algorithm>
 #include <chrono>

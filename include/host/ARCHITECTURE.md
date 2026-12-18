@@ -13,7 +13,8 @@ The main buckets are:
 - `emulator_ipc/`: commands to a running emulator.
 - `gpu/`: GPU enumeration and the session GPU choice.
 - `client/`: host-side client metadata and stream adaptation.
-- `console/`: emulator/content/save-profile configuration.
+- `console/`: game catalog and launch content.
+- `emulators/`: emulator backends, config, processes, and save profiles.
 - `db/`: database-backed persistence APIs.
 - `video/`: present surfaces and outbound video. GStreamer encode commands
   live in `video/gst/` (`archstreamer_gst`).
@@ -22,7 +23,7 @@ The main buckets are:
 - `lobby/`: pre-session gathering and join/rejoin admission.
 - `session/`: active session plans, runtime state, and lifecycle helpers.
 - `user/`: user identity and user-facing sync behavior.
-- `virtual/`: emulator-visible peripherals and input routing.
+- `input/`: emulator-visible peripherals and input routing.
 
 The host flow should pass `host/contracts/` types between these areas rather than
 rebuilding loose primitive groups in each layer. Host-facing knobs

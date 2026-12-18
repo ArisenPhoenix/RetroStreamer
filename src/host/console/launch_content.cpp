@@ -1,7 +1,7 @@
 #include "host/console/launch_content.hpp"
 
-#include "host/console/save_profile.hpp"
-#include "host/console/switch_save_share.hpp"
+#include "host/emulators/save_profile.hpp"
+#include "host/emulators/switch_save_share.hpp"
 
 #include <iostream>
 #include <utility>

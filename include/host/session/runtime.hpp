@@ -3,7 +3,7 @@
 #include "common/protocol.hpp"
 #include "host/host_launch_planner.hpp"
 #include "host/hardware/default_host_platform.hpp"
-#include "host/console/retroarch_process.hpp"
+#include "host/emulators/retroarch_process.hpp"
 
 #include <cstdint>
 #include <memory>

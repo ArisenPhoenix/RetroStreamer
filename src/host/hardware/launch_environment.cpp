@@ -2,7 +2,7 @@
 
 #include "host/audio/audio_launch_environment.hpp"
 #include "host/video/capture_launch_environment.hpp"
-#include "host/virtual/pad_plan.hpp"
+#include "host/input/pad_plan.hpp"
 
 namespace archstreamer {
 namespace {

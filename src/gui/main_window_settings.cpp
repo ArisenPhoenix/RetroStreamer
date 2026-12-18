@@ -41,7 +41,7 @@
 #include "host/gpu/gpu_select.hpp"
 #include "host/host_app_config.hpp"
 #include "host/contracts/media.hpp"
-#include "host/console/standalone_emulator.hpp"
+#include "host/emulators/standalone_emulator.hpp"
 #endif
 
 

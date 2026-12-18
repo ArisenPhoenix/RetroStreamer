@@ -8,11 +8,11 @@
 #include "host/console/game_catalog.hpp"
 #include "host/console/game_catalog_scanner.hpp"
 #include "host/db/game_meta_store.hpp"
-#include "host/console/libretro_core_registry.hpp"
+#include "host/emulators/libretro_core_registry.hpp"
 #include "host/db/save_active_sessions.hpp"
 #include "host/save_manager.hpp"
-#include "host/console/save_profile.hpp"
-#include "host/console/ps2_memcard.hpp"
+#include "host/emulators/save_profile.hpp"
+#include "host/emulators/ps2_memcard.hpp"
 #endif
 
 #include <QAbstractItemView>

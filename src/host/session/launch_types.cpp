@@ -1,8 +1,8 @@
 #include "host/session/launch_types.hpp"
 
 #include "common/steam_art_import.hpp"
-#include "host/console/retroarch_config_writer.hpp"
-#include "host/console/standalone_emulator.hpp"
+#include "host/emulators/retroarch_config_writer.hpp"
+#include "host/emulators/standalone_emulator.hpp"
 #include "host/session/launch_assemble.hpp"
 #include "host/session/lobby.hpp"
 #include "host/video/capture_platform.hpp"

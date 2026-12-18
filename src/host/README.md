@@ -6,7 +6,8 @@ The root contains top-level orchestration and cross-cutting host services.
 Concern-specific implementation should live in child directories:
 
 - `client/`: connected-client stream policy and adaptation.
-- `console/`: emulator, catalog, and save-profile handling.
+- `console/`: game catalog and launch content.
+- `emulators/`: emulator backends, config, and save profiles.
 - `db/`: persistence implementations.
 - `video/`: present surfaces and video pipelines.
 - `audio/`: streaming audio taps.
@@ -14,4 +15,4 @@ Concern-specific implementation should live in child directories:
 - `lobby/`: lobby/session hub coordination.
 - `session/`: active session lifecycle and runtime state.
 - `user/`: user identity and sync behavior.
-- `virtual/`: virtual peripherals and routing.
+- `input/`: virtual peripherals and routing.

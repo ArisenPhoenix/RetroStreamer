@@ -7,7 +7,8 @@ in child directories:
 
 - `contracts/`: methods of the shared contract types.
 - `client/`: client stream policy and adaptation.
-- `console/`: game catalog, emulator process/config, and save-profile work.
+- `console/`: game catalog and launch content.
+- `emulators/`: emulator backends, config, processes, and save profiles.
 - `db/`: persistence stores.
 - `video/`: present surfaces and video capture/encode.
 - `audio/`: streaming audio taps.
@@ -17,7 +18,7 @@ in child directories:
 - `lobby/`: client gathering and join/rejoin admission.
 - `session/`: active session lifecycle and runtime ownership.
 - `user/`: user credentials and sync helpers.
-- `virtual/`: virtual peripherals and input routing.
+- `input/`: virtual peripherals and input routing.
 
 New code should prefer passing `host/contracts/` types across these layers instead of
 reconstructing ad hoc groups of primitive values.

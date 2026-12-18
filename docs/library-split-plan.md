@@ -20,7 +20,8 @@ This plan covers the host. Client libraries are covered by section 4 of
 Already separate: `archstreamer_core`, `archstreamer_controller`,
 `archstreamer_client`, `archstreamer_contracts`, `archstreamer_emulator_ipc`,
 `archstreamer_gpu`, `archstreamer_audio`, `archstreamer_video`, `archstreamer_gst`
-and its worker, `archstreamer_pad_access`, and `runtime_cadence`.
+and its worker, `archstreamer_input`, `archstreamer_emulators`,
+`archstreamer_pad_access`, and `runtime_cadence`.
 
 The rest is still one target, but nothing in it points the wrong way any more.
 Assigning every host file to one of the libraries below gives no disallowed
@@ -39,8 +40,8 @@ lists. CMake names take the `archstreamer_` prefix.
 | `gpu` (exists) | GPU enumeration and the session GPU decision | `contracts` | 5 | 960 |
 | `audio` (exists) | Audio taps and fan-out | `contracts`, `gst` | 10 | 1,721 |
 | `video` (exists) | Virtual displays, capture, media server | `contracts`, `gst`, `audio`, `gpu` | 22 | 4,632 |
-| `input` | Virtual pads, keyboard, pad isolation | `contracts`, `controller`, `emulator_ipc` | 32 | 6,489 |
-| `emulators` | Emulator backends, config writers, process launch | `contracts`, `gpu`, `input`, `emulator_ipc` | 86 | 11,112 |
+| `input` (exists) | Virtual pads, keyboard, pad isolation | `contracts`, `controller`, `emulator_ipc` | 32 | 6,489 |
+| `emulators` (exists) | Emulator backends, config writers, process launch | `contracts`, `gpu`, `input`, `emulator_ipc` | 86 | 11,112 |
 | `catalog` | Game catalog, game metadata, saves, user credentials | `contracts`, `emulators` | 17 | 7,232 |
 | `host` | Sessions, lobby, control connection, startup | everything above | 70 | 15,408 |
 
@@ -110,11 +111,18 @@ and gave the GStreamer element check its own header, `gst/gst_element.hpp`.
 Checked with real remote sessions of RetroArch (N64), Ryujinx and melonDS, the last
 two running at the same time.
 
-### Phase 4: `input`, then `emulators`
+### Phase 4: `input`, then `emulators` (done)
 
-The largest move, but mostly CMake work once phase 1 is done. **Done when**
-`pad_isolation_test` links only `archstreamer_input` and
-`switch_launch_guard_test` links only `archstreamer_emulators`.
+`virtual/` became `input/`, taking the two host pad platform files with it. The
+emulator files moved from `console/` to `emulators/`, which leaves only the
+catalog and `launch_content` in `console/`. Only paths and includes changed.
+
+`pad_isolation_test` and `uinput_probe` link only `archstreamer_input`, and
+`switch_launch_guard_test` links only `archstreamer_emulators`. Host no longer
+links X11 itself.
+
+No live session was needed: every compiled function kept its name and size, and
+each library links completely without the rest of the host.
 
 ### Phase 5: `catalog`
 
@@ -146,8 +154,8 @@ they stay together until the earlier phases are finished. Then:
   Not run yet for any phase, because the Windows machine is not available. When a
   Windows build fails, look first at files behind `WIN32` in the libraries moved
   since the last build that worked there.
-- For phases 3 and 4, one real session each of RetroArch, Switch and melonDS with
-  a remote client. The tests do not cover a full session.
+- When code changes rather than only moving, one real session each of RetroArch,
+  Switch and melonDS with a remote client. The tests do not cover a full session.
 - The `ARCHITECTURE.md` of each folder whose ownership changed.
 
 ## Risks

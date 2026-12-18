@@ -35,11 +35,11 @@ RULES = [
     (r"host/gpu/", "gpu"),
     (r"host/audio/", "audio"),
     (r"host/video/", "video"),
-    (r"host/virtual/|host/hardware/platform_host_pad|host/platform/host_pad", "input"),
+    (r"host/input/", "input"),
     (r"host/console/launch_content", "host"),
     (r"host/console/(game_catalog|catalog_|game_config)", "catalog"),
     (r"host/(db/game_meta|save_manager|user/user_credentials)", "catalog"),
-    (r"host/console/|host/platform/default_save_profile", "emulators"),
+    (r"host/emulators/", "emulators"),
     (r"host/", "host"),
 ]
 

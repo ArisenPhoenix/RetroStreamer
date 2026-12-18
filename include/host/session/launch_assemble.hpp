@@ -1,9 +1,9 @@
 #pragma once
 
 #include "common/protocol.hpp"
-#include "host/console/retroarch_config_writer.hpp"
-#include "host/console/retroarch_process.hpp"
-#include "host/console/save_profile.hpp"
+#include "host/emulators/retroarch_config_writer.hpp"
+#include "host/emulators/retroarch_process.hpp"
+#include "host/emulators/save_profile.hpp"
 #include "host/contracts/gpu.hpp"
 #include "host/contracts/launch.hpp"
 #include "host/contracts/present.hpp"

@@ -3,7 +3,7 @@
 #include "archstreamer/runtime_cadence/cadence.hpp"
 #include "host/db/cadence_session_events.hpp"
 #include "host/db/game_meta_store.hpp"
-#include "host/console/switch_save_share.hpp"
+#include "host/emulators/switch_save_share.hpp"
 
 #include <nlohmann/json.hpp>
 

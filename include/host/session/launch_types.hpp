@@ -8,7 +8,7 @@
 #include "host/host_app_config.hpp"
 #include "host/host_launch_planner.hpp"
 #include "host/video/media_server.hpp"
-#include "host/virtual/device_plan.hpp"
+#include "host/input/device_plan.hpp"
 
 #include <cstdint>
 #include <string>

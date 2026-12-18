@@ -8,13 +8,13 @@
 #include "host/host_launch_planner.hpp"
 #include "host/video/media_server.hpp"
 #include "host/emulator_ipc/melonds_ctrl_client.hpp"
-#include "host/console/retroarch_process.hpp"
-#include "host/console/retroarch_resolve.hpp"
-#include "host/console/save_profile.hpp"
+#include "host/emulators/retroarch_process.hpp"
+#include "host/emulators/retroarch_resolve.hpp"
+#include "host/emulators/save_profile.hpp"
 #include "host/session/backend_state.hpp"
 #include "host/session/launch_types.hpp"
 #include "host/session/runtime.hpp"
-#include "host/virtual/virtual_keyboard.hpp"
+#include "host/input/virtual_keyboard.hpp"
 
 #include <memory>
 #include <optional>

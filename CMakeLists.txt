@@ -341,19 +341,10 @@ if(ARCHSTREAMER_BUILD_HOST)
         src/host/host_launch_planner.cpp
         src/host/lobby/host_session_helpers.cpp
         src/host/lobby/host_session_hub.cpp
-        src/host/virtual/input_router.cpp
-        src/host/virtual/input_router_demux.cpp
-        src/host/virtual/emulator_control_plane.cpp
         src/host/session/active_session_slot.cpp
         src/host/hardware/launch_environment.cpp
-        src/host/console/libretro_core_registry.cpp
         src/host/hardware/local_controller_bridge.cpp
-        src/host/virtual/network_input_receiver.cpp
-        src/host/hardware/platform_host_pad_match.cpp
-        src/host/console/retroarch_config_writer.cpp
-        src/host/console/save_profile.cpp
         src/host/save_manager.cpp
-        src/host/console/ps2_memcard.cpp
         src/host/db/save_active_sessions.cpp
         src/host/db/game_meta_store.cpp
         src/host/db/game_meta_edit_log.cpp
@@ -363,31 +354,8 @@ if(ARCHSTREAMER_BUILD_HOST)
         src/host/db/user_controls_db.cpp
         src/host/user/controls_db_sync.cpp
         src/host/pair_form_relay.cpp
-        src/host/console/standalone_emulator.cpp
-        src/host/console/switch/switch_fs.cpp
-        src/host/console/switch/switch_system_defaults.cpp
-        src/host/console/switch/qt_ini_editor.cpp
-        src/host/console/switch/yuzu_user_profile.cpp
-        src/host/console/switch/yuzu_controls.cpp
-        src/host/console/switch/yuzu_launch_env.cpp
-        src/host/console/switch/ryujinx_user_profile.cpp
-        src/host/console/switch/ryujinx_game_cache.cpp
-        src/host/console/switch/ryujinx_controls.cpp
-        src/host/console/switch/ryujinx_launch_env.cpp
-        src/host/console/switch/switch_backend.cpp
-        src/host/console/switch/ryujinx_backend.cpp
-        src/host/console/switch/yuzu_backend.cpp
-        src/host/console/switch/switch_runtime.cpp
-        src/host/console/switch/ryujinx_title_updates.cpp
-        src/host/console/switch/switch_content_format.cpp
-        src/host/console/switch/ryujinx_startup_watchdog.cpp
-        src/host/console/nds_display_layout.cpp
-        src/host/console/nds/melonds_user_profile.cpp
-        src/host/console/nds/melonds_backend.cpp
-        src/host/console/switch_save_share.cpp
         src/host/link_coordinator.cpp
         src/host/link_cable_backend.cpp
-        src/host/virtual/seat_manager.cpp
         src/host/client/client_stream_policy.cpp
         src/host/session/control_monitor.cpp
         src/host/client/stream_adaptation.cpp
@@ -400,39 +368,14 @@ if(ARCHSTREAMER_BUILD_HOST)
         src/host/session/lobby.cpp
         src/host/session/runtime.cpp
         src/host/session/slot_lease.cpp
-        src/host/virtual/device_plan.cpp
-        src/host/virtual/pad_plan.cpp
-        src/host/virtual/virtual_joypad_resolve.cpp
     )
     if(WIN32)
         list(APPEND ARCHSTREAMER_HOST_SOURCES
             src/host/session/windows_session_slot_lease.cpp
-            src/host/console/windows_retroarch_process.cpp
-            src/host/console/windows_retroarch_resolve.cpp
-            src/host/virtual/windows_vigem_gamepad.cpp
-            src/host/console/windows_emulator_orphan_reaper.cpp
-            src/host/virtual/windows_virtual_keyboard.cpp
-            src/host/virtual/windows_soft_keyboard.cpp
-            src/host/console/windows_save_profile_paths.cpp
-            src/host/console/switch/windows_switch_paths.cpp
-            src/host/console/switch/windows_yuzu_runtime.cpp
-            src/host/console/switch/windows_ryujinx_runtime.cpp
-            src/host/console/nds/windows_melonds_runtime.cpp
         )
     else()
         list(APPEND ARCHSTREAMER_HOST_SOURCES
             src/host/session/posix_session_slot_lease.cpp
-            src/host/virtual/linux_uinput_gamepad.cpp
-            src/host/virtual/linux_uinput_isolation.cpp
-            src/host/console/posix_retroarch_process.cpp
-            src/host/console/linux_emulator_orphan_reaper.cpp
-            src/host/virtual/virtual_keyboard.cpp
-            src/host/console/retroarch_resolve.cpp
-            src/host/console/switch/posix_switch_paths.cpp
-            src/host/console/switch/posix_yuzu_runtime.cpp
-            src/host/console/switch/posix_ryujinx_runtime.cpp
-            src/host/console/switch/ldn_net_isolation.cpp
-            src/host/console/nds/posix_melonds_runtime.cpp
         )
     endif()
 
@@ -463,7 +406,7 @@ if(ARCHSTREAMER_BUILD_HOST)
     endif()
 
     if(NOT WIN32)
-        add_library(archstreamer_pad_access SHARED src/host/virtual/linux_pad_access.c)
+        add_library(archstreamer_pad_access SHARED src/host/input/linux_pad_access.c)
         set_target_properties(archstreamer_pad_access PROPERTIES
             PREFIX "lib"
             OUTPUT_NAME "archstreamer_pad_access"
@@ -533,6 +476,113 @@ if(ARCHSTREAMER_BUILD_HOST)
         target_link_libraries(archstreamer_video PRIVATE archstreamer_gst)
     endif()
 
+    add_library(archstreamer_input
+        src/host/input/device_plan.cpp
+        src/host/input/emulator_control_plane.cpp
+        src/host/input/host_pad_platform_match.cpp
+        src/host/input/input_router.cpp
+        src/host/input/input_router_demux.cpp
+        src/host/input/network_input_receiver.cpp
+        src/host/input/pad_plan.cpp
+        src/host/input/seat_manager.cpp
+        src/host/input/virtual_joypad_resolve.cpp
+    )
+    if(WIN32)
+        target_sources(archstreamer_input PRIVATE
+            src/host/input/windows_soft_keyboard.cpp
+            src/host/input/windows_vigem_gamepad.cpp
+            src/host/input/windows_virtual_keyboard.cpp
+        )
+    else()
+        target_sources(archstreamer_input PRIVATE
+            src/host/input/linux_uinput_gamepad.cpp
+            src/host/input/linux_uinput_isolation.cpp
+            src/host/input/virtual_keyboard.cpp
+        )
+        find_package(X11 REQUIRED)
+        if(NOT TARGET X11::Xtst AND NOT X11_Xtst_FOUND)
+            find_path(X11_Xtst_INCLUDE_PATH NAMES X11/extensions/XTest.h)
+            find_library(X11_Xtst_LIB NAMES Xtst)
+        endif()
+        target_link_libraries(archstreamer_input PRIVATE X11::X11)
+        if(TARGET X11::Xtst)
+            target_link_libraries(archstreamer_input PRIVATE X11::Xtst)
+        elseif(X11_Xtst_LIB)
+            target_link_libraries(archstreamer_input PRIVATE ${X11_Xtst_LIB})
+            if(X11_Xtst_INCLUDE_PATH)
+                target_include_directories(archstreamer_input PRIVATE ${X11_Xtst_INCLUDE_PATH})
+            endif()
+        else()
+            message(FATAL_ERROR "libXtst required for host virtual keyboard (apt: libxtst-dev)")
+        endif()
+    endif()
+    target_link_libraries(archstreamer_input
+        PUBLIC
+            archstreamer_contracts
+            archstreamer_emulator_ipc
+        PRIVATE
+            archstreamer_controller
+    )
+
+    add_library(archstreamer_emulators
+        src/host/emulators/libretro_core_registry.cpp
+        src/host/emulators/nds/melonds_backend.cpp
+        src/host/emulators/nds/melonds_user_profile.cpp
+        src/host/emulators/nds_display_layout.cpp
+        src/host/emulators/ps2_memcard.cpp
+        src/host/emulators/retroarch_config_writer.cpp
+        src/host/emulators/save_profile.cpp
+        src/host/emulators/standalone_emulator.cpp
+        src/host/emulators/switch/qt_ini_editor.cpp
+        src/host/emulators/switch/ryujinx_backend.cpp
+        src/host/emulators/switch/ryujinx_controls.cpp
+        src/host/emulators/switch/ryujinx_game_cache.cpp
+        src/host/emulators/switch/ryujinx_launch_env.cpp
+        src/host/emulators/switch/ryujinx_startup_watchdog.cpp
+        src/host/emulators/switch/ryujinx_title_updates.cpp
+        src/host/emulators/switch/ryujinx_user_profile.cpp
+        src/host/emulators/switch/switch_backend.cpp
+        src/host/emulators/switch/switch_content_format.cpp
+        src/host/emulators/switch/switch_fs.cpp
+        src/host/emulators/switch/switch_runtime.cpp
+        src/host/emulators/switch/switch_system_defaults.cpp
+        src/host/emulators/switch/yuzu_backend.cpp
+        src/host/emulators/switch/yuzu_controls.cpp
+        src/host/emulators/switch/yuzu_launch_env.cpp
+        src/host/emulators/switch/yuzu_user_profile.cpp
+        src/host/emulators/switch_save_share.cpp
+    )
+    if(WIN32)
+        target_sources(archstreamer_emulators PRIVATE
+            src/host/emulators/nds/windows_melonds_runtime.cpp
+            src/host/emulators/switch/windows_ryujinx_runtime.cpp
+            src/host/emulators/switch/windows_switch_paths.cpp
+            src/host/emulators/switch/windows_yuzu_runtime.cpp
+            src/host/emulators/windows_emulator_orphan_reaper.cpp
+            src/host/emulators/windows_retroarch_process.cpp
+            src/host/emulators/windows_retroarch_resolve.cpp
+            src/host/emulators/windows_save_profile_paths.cpp
+        )
+    else()
+        target_sources(archstreamer_emulators PRIVATE
+            src/host/emulators/linux_emulator_orphan_reaper.cpp
+            src/host/emulators/nds/posix_melonds_runtime.cpp
+            src/host/emulators/posix_retroarch_process.cpp
+            src/host/emulators/retroarch_resolve.cpp
+            src/host/emulators/switch/ldn_net_isolation.cpp
+            src/host/emulators/switch/posix_ryujinx_runtime.cpp
+            src/host/emulators/switch/posix_switch_paths.cpp
+            src/host/emulators/switch/posix_yuzu_runtime.cpp
+        )
+    endif()
+    target_link_libraries(archstreamer_emulators
+        PUBLIC
+            archstreamer_contracts
+            archstreamer_emulator_ipc
+            archstreamer_gpu
+            archstreamer_input
+    )
+
     add_library(archstreamer_host ${ARCHSTREAMER_HOST_SOURCES})
     target_compile_definitions(archstreamer_host PUBLIC ARCHSTREAMER_HAS_HOST=1)
     target_link_libraries(archstreamer_host
@@ -541,7 +591,9 @@ if(ARCHSTREAMER_BUILD_HOST)
             archstreamer_audio
             archstreamer_contracts
             archstreamer_emulator_ipc
+            archstreamer_emulators
             archstreamer_gpu
+            archstreamer_input
             archstreamer_video
             ${ARCHSTREAMER_CADENCE_LINK_TARGET}
         PRIVATE
@@ -560,7 +612,7 @@ if(ARCHSTREAMER_BUILD_HOST)
         add_test(NAME lobby_cancellation COMMAND lobby_cancellation_test)
         set_tests_properties(lobby_cancellation PROPERTIES TIMEOUT 15)
         add_executable(switch_launch_guard_test tests/switch_launch_guard_test.cpp)
-        target_link_libraries(switch_launch_guard_test PRIVATE archstreamer_host)
+        target_link_libraries(switch_launch_guard_test PRIVATE archstreamer_emulators)
         add_test(NAME switch_launch_guard COMMAND switch_launch_guard_test)
         set_tests_properties(switch_launch_guard PROPERTIES TIMEOUT 30)
         add_executable(process_environment_test tests/process_environment_test.cpp)
@@ -591,30 +643,11 @@ if(ARCHSTREAMER_BUILD_HOST)
             add_test(NAME launch_environment COMMAND launch_environment_test)
             set_tests_properties(launch_environment PROPERTIES TIMEOUT 15)
             add_executable(pad_isolation_test tests/pad_isolation_test.cpp)
-            target_link_libraries(pad_isolation_test PRIVATE archstreamer_host)
+            target_link_libraries(pad_isolation_test PRIVATE archstreamer_input)
             add_test(NAME pad_isolation COMMAND pad_isolation_test)
             set_tests_properties(pad_isolation PROPERTIES TIMEOUT 15)
         endif()
     endif()
-    if(NOT WIN32)
-        find_package(X11 REQUIRED)
-        if(NOT TARGET X11::Xtst AND NOT X11_Xtst_FOUND)
-            find_path(X11_Xtst_INCLUDE_PATH NAMES X11/extensions/XTest.h)
-            find_library(X11_Xtst_LIB NAMES Xtst)
-        endif()
-        target_link_libraries(archstreamer_host PRIVATE X11::X11)
-        if(TARGET X11::Xtst)
-            target_link_libraries(archstreamer_host PRIVATE X11::Xtst)
-        elseif(X11_Xtst_LIB)
-            target_link_libraries(archstreamer_host PRIVATE ${X11_Xtst_LIB})
-            if(X11_Xtst_INCLUDE_PATH)
-                target_include_directories(archstreamer_host PRIVATE ${X11_Xtst_INCLUDE_PATH})
-            endif()
-        else()
-            message(FATAL_ERROR "libXtst required for host virtual keyboard (apt: libxtst-dev)")
-        endif()
-    endif()
-
     add_executable(game_catalog_probe
         src/tools/game_catalog_probe.cpp
     )
@@ -639,7 +672,7 @@ if(ARCHSTREAMER_BUILD_HOST)
         add_executable(uinput_probe
             src/tools/uinput_probe.cpp
         )
-        target_link_libraries(uinput_probe PRIVATE archstreamer_host)
+        target_link_libraries(uinput_probe PRIVATE archstreamer_input)
         list(APPEND ARCHSTREAMER_INSTALL_TARGETS uinput_probe)
     endif()
 

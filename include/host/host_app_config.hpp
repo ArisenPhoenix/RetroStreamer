@@ -2,10 +2,10 @@
 
 #include "common/participant_role.hpp"
 #include "common/protocol.hpp"
-#include "host/console/emulator_config.hpp"
+#include "host/emulators/emulator_config.hpp"
 #include "host/console/game_config.hpp"
 #include "host/gpu/gpu_settings.hpp"
-#include "host/virtual/pad_settings.hpp"
+#include "host/input/pad_settings.hpp"
 #include "host/video/media_config.hpp"
 
 #include <cstddef>

@@ -2,7 +2,7 @@
 
 #include "common/game_identity.hpp"
 #include "host/console/game_catalog.hpp"
-#include "host/console/libretro_core_registry.hpp"
+#include "host/emulators/libretro_core_registry.hpp"
 
 #include <cstdint>
 #include <filesystem>

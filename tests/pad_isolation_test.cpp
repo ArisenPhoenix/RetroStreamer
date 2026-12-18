@@ -5,7 +5,7 @@
 // Pads are now scoped to the gamepad bus that created them, and held fds are
 // close-on-exec in the host so only the emulator they are handed to keeps them.
 #include "host/contracts/launch.hpp"
-#include "host/virtual/linux_uinput_isolation.hpp"
+#include "host/input/linux_uinput_isolation.hpp"
 
 #include <cstdlib>
 #include <iostream>

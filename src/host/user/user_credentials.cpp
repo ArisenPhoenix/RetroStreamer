@@ -2,7 +2,7 @@
 
 #include "archstreamer/runtime_cadence/cadence.hpp"
 #include "common/serialization.hpp"
-#include "host/console/save_profile.hpp"
+#include "host/emulators/save_profile.hpp"
 
 #include <stdexcept>
 

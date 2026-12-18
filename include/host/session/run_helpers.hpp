@@ -9,8 +9,8 @@
 #include "host/audio/audio_channel.hpp"
 #include "host/session/runtime.hpp"
 #include "host/audio/streaming_audio_sink.hpp"
-#include "host/virtual/virtual_gamepad.hpp"
-#include "host/virtual/virtual_keyboard.hpp"
+#include "host/input/virtual_gamepad.hpp"
+#include "host/input/virtual_keyboard.hpp"
 
 #include <chrono>
 #include <memory>

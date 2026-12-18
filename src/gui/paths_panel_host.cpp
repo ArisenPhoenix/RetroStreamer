@@ -3,8 +3,8 @@
 #include "common/catalog_paths.hpp"
 #include "common/platform/paths.hpp"
 #include "host/console/game_catalog_scanner.hpp"
-#include "host/console/libretro_core_registry.hpp"
-#include "host/console/save_profile.hpp"
+#include "host/emulators/libretro_core_registry.hpp"
+#include "host/emulators/save_profile.hpp"
 
 #include <QLabel>
 #include <QLineEdit>

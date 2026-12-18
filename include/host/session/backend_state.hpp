@@ -1,8 +1,8 @@
 #pragma once
 
-#include "host/console/nds/melonds_backend.hpp"
-#include "host/console/retroarch_config_writer.hpp"
-#include "host/console/switch/switch_backend.hpp"
+#include "host/emulators/nds/melonds_backend.hpp"
+#include "host/emulators/retroarch_config_writer.hpp"
+#include "host/emulators/switch/switch_backend.hpp"
 #include "host/session/launch_types.hpp"
 #include "host/video/capture_platform.hpp"
 

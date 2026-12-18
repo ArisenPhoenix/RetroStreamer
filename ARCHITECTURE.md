@@ -48,7 +48,8 @@ boundaries:
 - [host/emulator_ipc](include/host/emulator_ipc/ARCHITECTURE.md): commands to a running emulator.
 - [host/gpu](include/host/gpu/ARCHITECTURE.md): GPU enumeration and the session GPU choice.
 - [host/client](include/host/client/ARCHITECTURE.md): host-side stream policy.
-- [host/console](include/host/console/ARCHITECTURE.md): emulator, catalog, and save-profile concerns.
+- [host/emulators](include/host/emulators/ARCHITECTURE.md): emulator backends, config, processes, and save profiles.
+- [host/console](include/host/console/ARCHITECTURE.md): game catalog and launch content.
 - [host/db](include/host/db/ARCHITECTURE.md): persistence APIs.
 - [host/video](include/host/video/ARCHITECTURE.md): present surfaces and outbound video.
 - [host/audio](include/host/audio/ARCHITECTURE.md): streaming audio taps.
@@ -56,7 +57,7 @@ boundaries:
 - [host/lobby](include/host/lobby/ARCHITECTURE.md): pre-session lobby and join admission.
 - [host/session](include/host/session/ARCHITECTURE.md): active session lifecycle.
 - [host/user](include/host/user/ARCHITECTURE.md): user identity and user-facing sync.
-- [host/virtual](include/host/virtual/ARCHITECTURE.md): emulator-visible peripherals.
+- [host/input](include/host/input/ARCHITECTURE.md): emulator-visible peripherals.
 
 ## Channel Model
 

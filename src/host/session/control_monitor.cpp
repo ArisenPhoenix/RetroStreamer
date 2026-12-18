@@ -8,7 +8,7 @@
 #include "host/user/controls_db_sync.hpp"
 #include "host/lobby/host_session_hub.hpp"
 #include "host/pair_form_relay.hpp"
-#include "host/console/retroarch_config_writer.hpp"
+#include "host/emulators/retroarch_config_writer.hpp"
 #include "host/emulator_ipc/retroarch_netcmd.hpp"
 #include "host/db/save_active_sessions.hpp"
 #include "host/client/stream_adaptation.hpp"

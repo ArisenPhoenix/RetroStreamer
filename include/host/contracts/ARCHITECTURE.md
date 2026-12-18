@@ -3,7 +3,7 @@
 `include/host/contracts/` is the shared language between host concerns.
 
 It holds data types only — no GStreamer, no uinput, no RetroArch. Video, audio,
-peripherals (`virtual/`), and emulators (`console/`) speak these structs across
+peripherals (`input/`), and emulators (`emulators/`) speak these structs across
 the session plug:
 
 - `present.hpp`: `PresentTarget` — video produces the surface; emulators consume
@@ -18,13 +18,13 @@ the session plug:
 - `launch.hpp`: `EmulatorPlug` / `EmulatorLaunchEnvRequest` — session fills
   `request.plug` from present + audio + seat; `build_emulator_launch_environment`
   (`hardware/launch_environment.hpp`) reads the plug. GPU and emulator-profile layers are `ProcessEnvironment` bags
-  filled by hardware/console (`gpu_env`, `profile_env`). Session id stays on
+  filled by gpu/emulators (`gpu_env`, `profile_env`). Session id stays on
   the request.
 - `media.hpp`: combined capture request for the session-facing `MediaServer`.
   Fill it with `resolve_media_capture(media, present, …)` from `MediaConfig`.
 
 Functions that act on these types are declared by the part that implements them,
-not here. Implementations live in `video/`, `audio/`, `virtual/`, `console/`, and
+not here. Implementations live in `video/`, `audio/`, `input/`, `emulators/`, and
 `hardware/` (OS env application). Session orchestrates; it should not invent
 parallel flag bags.
 

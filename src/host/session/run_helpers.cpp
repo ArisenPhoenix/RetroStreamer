@@ -2,7 +2,7 @@
 
 #include "common/ds_touch_mapping.hpp"
 #include "host/video/capture_platform.hpp"
-#include "host/virtual/input_router.hpp"
+#include "host/input/input_router.hpp"
 #include "host/hardware/local_controller_bridge.hpp"
 #include "host/emulator_ipc/melonds_ctrl_client.hpp"
 #include "host/hardware/default_host_platform.hpp"

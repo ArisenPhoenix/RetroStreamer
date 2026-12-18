@@ -11,7 +11,7 @@
 #include "host/pair_form_relay.hpp"
 #include "host/session/lobby.hpp"
 #include "host/user/user_credentials.hpp"
-#include "host/virtual/virtual_gamepad.hpp"
+#include "host/input/virtual_gamepad.hpp"
 
 #include <algorithm>
 #include <chrono>

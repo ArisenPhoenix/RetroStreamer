@@ -1,4 +1,4 @@
-#include "host/virtual/linux_uinput_gamepad.hpp"
+#include "host/input/linux_uinput_gamepad.hpp"
 
 #include <chrono>
 #include <iostream>

@@ -1,6 +1,6 @@
 #include "host/session/backend_state.hpp"
 
-#include "host/console/standalone_emulator.hpp"
+#include "host/emulators/standalone_emulator.hpp"
 
 #include <stdexcept>
 #include <utility>

@@ -3,9 +3,9 @@
 // refuses .nsz up front (repoint the .m3m at a decompressed .nsp) and a startup
 // watchdog ends any launch that never reaches loading the game.
 #include "common/m3m_playlist.hpp"
-#include "host/console/switch/switch_content_format.hpp"
-#include "host/console/switch/switch_fs.hpp"
-#include "host/console/switch/ryujinx_startup_watchdog.hpp"
+#include "host/emulators/switch/switch_content_format.hpp"
+#include "host/emulators/switch/switch_fs.hpp"
+#include "host/emulators/switch/ryujinx_startup_watchdog.hpp"
 
 #include <chrono>
 #include <filesystem>

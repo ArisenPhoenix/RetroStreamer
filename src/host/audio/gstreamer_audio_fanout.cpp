@@ -3,7 +3,7 @@
 #include "common/addresses.hpp"
 #include "common/platform/process_utils.hpp"
 #if defined(ARCHSTREAMER_HAS_GST_LIBS)
-#include "host/video/gst/gst_video_pipeline.hpp"
+#include "host/video/gst/gst_element.hpp"
 #endif
 
 #include <algorithm>
@@ -36,7 +36,7 @@ bool gst_element_available(const char* element) {
         return false;
     }
 #if defined(ARCHSTREAMER_HAS_GST_LIBS)
-    return gst_video_element_available(element);
+    return gst_factory_available(element);
 #else
     const auto output = read_command_output(
         (std::string("gst-inspect-1.0 ") + element + " 2>/dev/null").c_str());

@@ -406,19 +406,13 @@ if(ARCHSTREAMER_BUILD_HOST)
     )
     if(WIN32)
         list(APPEND ARCHSTREAMER_HOST_SOURCES
-            src/host/audio/windows_audio_launch_environment.cpp
-            src/host/video/windows_capture_launch_environment.cpp
-            src/host/video/windows_x_display_number.cpp
             src/host/session/windows_session_slot_lease.cpp
             src/host/console/windows_retroarch_process.cpp
             src/host/console/windows_retroarch_resolve.cpp
             src/host/virtual/windows_vigem_gamepad.cpp
-            src/host/video/windows_media_server.cpp
-            src/host/video/windows_capture_platform.cpp
             src/host/console/windows_emulator_orphan_reaper.cpp
             src/host/virtual/windows_virtual_keyboard.cpp
             src/host/virtual/windows_soft_keyboard.cpp
-            src/host/audio/windows_streaming_audio_sink.cpp
             src/host/console/windows_save_profile_paths.cpp
             src/host/console/switch/windows_switch_paths.cpp
             src/host/console/switch/windows_yuzu_runtime.cpp
@@ -427,22 +421,12 @@ if(ARCHSTREAMER_BUILD_HOST)
         )
     else()
         list(APPEND ARCHSTREAMER_HOST_SOURCES
-            src/host/audio/posix_audio_launch_environment.cpp
-            src/host/video/posix_capture_launch_environment.cpp
-            src/host/video/posix_x_display_number.cpp
             src/host/session/posix_session_slot_lease.cpp
-            src/host/video/gstreamer_media_server.cpp
-            src/host/video/rtp_frame_pace_debug.cpp
             src/host/virtual/linux_uinput_gamepad.cpp
             src/host/virtual/linux_uinput_isolation.cpp
             src/host/console/posix_retroarch_process.cpp
-            src/host/video/virtual_display.cpp
-            src/host/video/gamescope_pipewire_node.cpp
-            src/host/video/linux_capture_platform.cpp
             src/host/console/linux_emulator_orphan_reaper.cpp
             src/host/virtual/virtual_keyboard.cpp
-            src/host/audio/streaming_audio_sink.cpp
-            src/host/audio/gstreamer_audio_fanout.cpp
             src/host/console/retroarch_resolve.cpp
             src/host/console/switch/posix_switch_paths.cpp
             src/host/console/switch/posix_yuzu_runtime.cpp
@@ -455,6 +439,7 @@ if(ARCHSTREAMER_BUILD_HOST)
     if(NOT WIN32 AND ARCHSTREAMER_HAS_GST_LIBS)
         find_package(Threads REQUIRED)
         add_library(archstreamer_gst
+            src/host/video/gst/gst_element.cpp
             src/host/video/gst/gst_video_command.cpp
             src/host/video/gst/gst_video_codec.cpp
             src/host/video/gst/gst_video_pipeline.cpp
@@ -507,14 +492,57 @@ if(ARCHSTREAMER_BUILD_HOST)
     )
     target_link_libraries(archstreamer_gpu PUBLIC archstreamer_contracts)
 
+    if(WIN32)
+        add_library(archstreamer_audio
+            src/host/audio/windows_audio_launch_environment.cpp
+            src/host/audio/windows_streaming_audio_sink.cpp
+        )
+        target_link_libraries(archstreamer_audio PRIVATE ole32 uuid)
+        add_library(archstreamer_video
+            src/host/video/windows_capture_launch_environment.cpp
+            src/host/video/windows_capture_platform.cpp
+            src/host/video/windows_media_server.cpp
+            src/host/video/windows_x_display_number.cpp
+        )
+    else()
+        add_library(archstreamer_audio
+            src/host/audio/gstreamer_audio_fanout.cpp
+            src/host/audio/posix_audio_launch_environment.cpp
+            src/host/audio/streaming_audio_sink.cpp
+        )
+        add_library(archstreamer_video
+            src/host/video/gamescope_pipewire_node.cpp
+            src/host/video/gstreamer_media_server.cpp
+            src/host/video/linux_capture_platform.cpp
+            src/host/video/posix_capture_launch_environment.cpp
+            src/host/video/posix_x_display_number.cpp
+            src/host/video/rtp_frame_pace_debug.cpp
+            src/host/video/virtual_display.cpp
+        )
+    endif()
+    target_link_libraries(archstreamer_audio PUBLIC archstreamer_contracts)
+    target_link_libraries(archstreamer_video
+        PUBLIC
+            archstreamer_audio
+            archstreamer_contracts
+            archstreamer_gpu
+    )
+    if(TARGET archstreamer_gst)
+        # Also carries ARCHSTREAMER_HAS_GST_LIBS, which both test for.
+        target_link_libraries(archstreamer_audio PRIVATE archstreamer_gst)
+        target_link_libraries(archstreamer_video PRIVATE archstreamer_gst)
+    endif()
+
     add_library(archstreamer_host ${ARCHSTREAMER_HOST_SOURCES})
     target_compile_definitions(archstreamer_host PUBLIC ARCHSTREAMER_HAS_HOST=1)
     target_link_libraries(archstreamer_host
         PUBLIC
             archstreamer_core
+            archstreamer_audio
             archstreamer_contracts
             archstreamer_emulator_ipc
             archstreamer_gpu
+            archstreamer_video
             ${ARCHSTREAMER_CADENCE_LINK_TARGET}
         PRIVATE
             archstreamer_controller
@@ -548,6 +576,20 @@ if(ARCHSTREAMER_BUILD_HOST)
             target_link_libraries(emulator_ipc_test PRIVATE archstreamer_emulator_ipc)
             add_test(NAME emulator_ipc COMMAND emulator_ipc_test)
             set_tests_properties(emulator_ipc PROPERTIES TIMEOUT 15)
+            add_executable(audio_launch_environment_test tests/audio_launch_environment_test.cpp)
+            target_link_libraries(audio_launch_environment_test PRIVATE archstreamer_audio)
+            add_test(NAME audio_launch_environment COMMAND audio_launch_environment_test)
+            set_tests_properties(audio_launch_environment PROPERTIES TIMEOUT 15)
+            if(TARGET archstreamer_gst)
+                add_executable(video_encoder_fallback_test tests/video_encoder_fallback_test.cpp)
+                target_link_libraries(video_encoder_fallback_test PRIVATE archstreamer_video archstreamer_gst)
+                add_test(NAME video_encoder_fallback COMMAND video_encoder_fallback_test)
+                set_tests_properties(video_encoder_fallback PROPERTIES TIMEOUT 60)
+            endif()
+            add_executable(launch_environment_test tests/launch_environment_test.cpp)
+            target_link_libraries(launch_environment_test PRIVATE archstreamer_host)
+            add_test(NAME launch_environment COMMAND launch_environment_test)
+            set_tests_properties(launch_environment PROPERTIES TIMEOUT 15)
             add_executable(pad_isolation_test tests/pad_isolation_test.cpp)
             target_link_libraries(pad_isolation_test PRIVATE archstreamer_host)
             add_test(NAME pad_isolation COMMAND pad_isolation_test)
@@ -556,16 +598,6 @@ if(ARCHSTREAMER_BUILD_HOST)
     endif()
     if(NOT WIN32)
         find_package(X11 REQUIRED)
-        if(ARCHSTREAMER_HAS_GST_LIBS)
-            target_compile_definitions(archstreamer_host PUBLIC ARCHSTREAMER_HAS_GST_LIBS=1)
-            target_link_libraries(archstreamer_host PRIVATE archstreamer_gst)
-            if(ARCHSTREAMER_BUILD_TESTS)
-                add_executable(video_encoder_fallback_test tests/video_encoder_fallback_test.cpp)
-                target_link_libraries(video_encoder_fallback_test PRIVATE archstreamer_host archstreamer_gst)
-                add_test(NAME video_encoder_fallback COMMAND video_encoder_fallback_test)
-                set_tests_properties(video_encoder_fallback PROPERTIES TIMEOUT 60)
-            endif()
-        endif()
         if(NOT TARGET X11::Xtst AND NOT X11_Xtst_FOUND)
             find_path(X11_Xtst_INCLUDE_PATH NAMES X11/extensions/XTest.h)
             find_library(X11_Xtst_LIB NAMES Xtst)
@@ -581,8 +613,6 @@ if(ARCHSTREAMER_BUILD_HOST)
         else()
             message(FATAL_ERROR "libXtst required for host virtual keyboard (apt: libxtst-dev)")
         endif()
-    else()
-        target_link_libraries(archstreamer_host PRIVATE ole32 uuid)
     endif()
 
     add_executable(game_catalog_probe

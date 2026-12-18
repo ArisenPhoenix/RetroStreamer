@@ -3,11 +3,9 @@
 // When the players' bitrates diverged the second NVENC session could not allocate,
 // GStreamer aborted the worker, and the host ended the session.
 //
-// Non-NVIDIA sessions must never be given NVENC or VirtualGL's default EGL device,
-// and an encoder that dies must be replaced by the next one down to x264.
-#include "host/hardware/launch_environment.hpp"
-#include "host/gpu/gpu_selection.hpp"
-#include "host/video/capture_launch_environment.hpp"
+// Non-NVIDIA sessions must never be given NVENC, and an encoder that dies must be
+// replaced by the next one down to x264. launch_environment_test covers rendering.
+#include "host/video/gst/gst_element.hpp"
 #include "host/video/gst/gst_video_codec.hpp"
 #include "host/video/gst/gst_video_pipeline.hpp"
 #include "host/video/gstreamer_media_server.hpp"
@@ -74,15 +72,6 @@ std::vector<std::string> read_lines(const std::filesystem::path& path) {
     return lines;
 }
 
-std::string env_value(const ProcessEnvironment& env, const std::string& key) {
-    for (const auto& [name, value] : env.entries) {
-        if (name == key) {
-            return value;
-        }
-    }
-    return {};
-}
-
 void test_nvenc_needs_an_nvidia_session() {
     using E = GstVideoEncoder;
     check(gst_video_encoder_candidates(-1, true, true) == std::vector<E>{E::Vaapi, E::X264},
@@ -108,24 +97,6 @@ void test_graph_carries_the_encoder() {
     }
 }
 
-void test_virtualgl_follows_the_selected_gpu() {
-    ::unsetenv("VGL_DISPLAY");
-    EmulatorLaunchEnvRequest request;
-    request.plug.present.backend = VirtualDisplayBackend::VirtualGL;
-    request.plug.present.display = ":99";
-    SessionGpuSelection selection;
-    selection.resolved_gpu = GpuTarget{};
-    selection.resolved_gpu->dri_card = "/dev/dri/card3";
-    apply_session_gpu_to_launch_request(request, selection);
-    check(env_value(build_emulator_launch_environment(request), "VGL_DISPLAY") == "/dev/dri/card3",
-          "VirtualGL renders on the selected Mesa GPU");
-
-    selection.resolved_gpu->dri_card.clear();
-    apply_session_gpu_to_launch_request(request, selection);
-    check(env_value(build_emulator_launch_environment(request), "VGL_DISPLAY") == "egl",
-          "unknown render node leaves VirtualGL's own default");
-}
-
 struct FakeWorkerSession {
     FakeWorkerSession(const char* mode, const std::filesystem::path& log) {
         std::filesystem::remove(log);
@@ -139,7 +110,7 @@ struct FakeWorkerSession {
 
 void test_fallback(const std::filesystem::path& log) {
     const auto preferred = gst_video_encoder_candidates(-1).front();
-    if (preferred == GstVideoEncoder::X264 || !gst_video_element_available("multiudpsink")) {
+    if (preferred == GstVideoEncoder::X264 || !gst_factory_available("multiudpsink")) {
         std::cout << "skip: fallback test needs vah264enc and multiudpsink plugins\n";
         return;
     }
@@ -191,8 +162,6 @@ int main() {
 
     test_nvenc_needs_an_nvidia_session();
     test_graph_carries_the_encoder();
-    test_virtualgl_follows_the_selected_gpu();
-    cleanup_x11_capture_runtime_dir();
     test_fallback(log);
 
     std::filesystem::remove(log);

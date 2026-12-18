@@ -16,10 +16,6 @@ struct GstVideoH264Options {
     int nvenc_cuda_device_id = -1;
 };
 
-/** In-process factory lookup. Cached; does not spawn gst-inspect-1.0. */
-bool gst_video_element_available(const char* element);
-bool gst_video_element_has_property(const char* element, const char* property);
-
 /** gst_parse_launch quoting: double quotes only. */
 std::string gst_video_parse_quote(std::string_view value);
 

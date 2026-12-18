@@ -6,6 +6,7 @@
 #include "host/video/gstreamer_media_server.hpp"
 #include "host/video/rtp_frame_pace_debug.hpp"
 #if defined(ARCHSTREAMER_HAS_GST_LIBS)
+#include "host/video/gst/gst_element.hpp"
 #include "host/video/gst/gst_video_engine.hpp"
 #include "host/video/gst/gst_video_pipeline.hpp"
 #include "host/video/gst/gst_video_worker_client.hpp"
@@ -91,10 +92,6 @@ std::string gst_parse_quote(std::string_view value) {
     return quoted;
 }
 
-std::string gst_parse_property(std::string_view key, std::string_view value) {
-    return std::string(key) + "=" + gst_parse_quote(value);
-}
-
 // gst-launch-1.0 argv: each key=value is already one exec token, then the
 // tool joins tokens with spaces and calls gst_parse_launch. Leave simple
 // values bare (display-name=:99). Quote only when the joined description
@@ -136,7 +133,7 @@ std::vector<std::pair<std::string, std::uint16_t>> multiudp_clients_with_pace_te
 
 bool gst_element_available(const char* element) {
 #if defined(ARCHSTREAMER_HAS_GST_LIBS)
-    return gst_video_element_available(element);
+    return gst_factory_available(element);
 #else
     (void)element;
     return false;
@@ -176,23 +173,6 @@ struct SharedVideoSource {
     std::string value;
     std::string target_object;
 };
-
-struct PipeWireSourceSelector {
-    std::string property;
-    std::string value;
-};
-
-std::vector<PipeWireSourceSelector> pipewire_source_selectors(const SharedVideoSource& source) {
-    std::vector<PipeWireSourceSelector> selectors;
-    auto append = [&](std::string property, const std::string& value) {
-        if (!value.empty()) {
-            selectors.push_back(PipeWireSourceSelector{std::move(property), value});
-        }
-    };
-    append("path", source.value);
-    append("target-object", source.target_object);
-    return selectors;
-}
 
 struct SharedVideoBranch {
     VideoEncodeSettings settings;
@@ -348,79 +328,6 @@ void append_h264_branch_args(
         "sync=false",
         "async=false",
     });
-}
-
-void append_h264_branch_desc(
-    std::ostringstream& desc,
-    const VideoEncodeSettings& settings,
-    const std::vector<std::pair<std::string, std::uint16_t>>& clients,
-    const H264BranchOptions& options) {
-    const int bitrate = settings.bitrate_kbps == 0 ? 1500 : settings.bitrate_kbps;
-    const int framerate = settings.framerate == 0 ? 60 : static_cast<int>(settings.framerate);
-    const int configured_key_int =
-        settings.key_int_max == 0 ? framerate : static_cast<int>(settings.key_int_max);
-    const int sixth_sec = std::max(5, framerate / 6);
-    const int key_int_max = std::min(configured_key_int, sixth_sec);
-    const int queue_buffers =
-        settings.queue_buffers == 0 ? 1 : static_cast<int>(settings.queue_buffers);
-
-    desc
-        << "queue max-size-buffers=" << queue_buffers
-        << " max-size-time=0 max-size-bytes=0 leaky=upstream ! ";
-    if (settings.width > 0 && settings.height > 0) {
-        desc
-            << "videoscale method=0 ! video/x-raw,width=" << settings.width
-            << ",height=" << settings.height << " ! ";
-    }
-    desc
-        << "videorate drop-only=true ! video/x-raw,framerate="
-        << framerate << "/1 ! ";
-    if (options.encoder == GstVideoEncoder::Nvenc) {
-        if (options.managed_nvenc_device_select) {
-            desc
-                << "nvautogpuh264enc cuda-device-id=" << options.nvenc_cuda_device_id
-                << " zero-reorder-delay=true preset="
-                << (settings.nvenc_high_quality ? "low-latency-hq" : "low-latency-hp")
-                << " strict-gop=true bitrate=" << bitrate
-                << " gop-size=" << key_int_max
-                << " repeat-sequence-header=true"
-                << " ! video/x-h264,profile=baseline,stream-format=byte-stream";
-        } else {
-            desc
-                << "nvh264enc zerolatency=true preset="
-                << (settings.nvenc_high_quality ? "low-latency-hq" : "low-latency-hp")
-                << " strict-gop=true bitrate=" << bitrate
-                << " gop-size=" << key_int_max
-                << " ! video/x-h264,profile=baseline,stream-format=byte-stream";
-        }
-    } else if (options.encoder == GstVideoEncoder::Vaapi) {
-        desc
-            << "vah264enc rate-control=cbr b-frames=0 ref-frames=1 target-usage="
-            << (settings.nvenc_high_quality ? 4 : 7)
-            << " bitrate=" << bitrate
-            << " key-int-max=" << key_int_max
-            << " ! video/x-h264,profile=constrained-baseline,stream-format=byte-stream";
-    } else {
-        desc
-            << "x264enc tune=zerolatency speed-preset=ultrafast"
-            << " bitrate=" << bitrate
-            << " key-int-max=" << key_int_max
-            << " byte-stream=true bframes=0 threads=1"
-            << " " << gst_parse_property("option-string", "scenecut=40")
-            << " ! video/x-h264,profile=constrained-baseline,stream-format=byte-stream";
-    }
-    if (gst_element_available("h264parse")) {
-        desc << " ! h264parse config-interval=-1";
-    }
-    desc
-        << " ! rtph264pay mtu=1200 config-interval=-1"
-        << " aggregate-mode=zero-latency pt=96"
-        << " ! multiudpsink clients="
-        << multiudp_clients_arg(
-               multiudp_clients_with_pace_tee(
-                   clients,
-                   clients.empty() ? 0 : clients.front().second))
-        << " sync=false async=false";
 }
 
 const char* h264_encoder_family(GstVideoEncoder encoder) {
@@ -584,6 +491,40 @@ private:
     ChildProcess process_;
 };
 
+#if defined(ARCHSTREAMER_HAS_GST_LIBS)
+GstVideoGraph gst_graph_from_branches(
+    const SharedVideoSource& source,
+    const std::vector<SharedVideoBranch>& branches,
+    const H264BranchOptions& options) {
+    GstVideoGraph graph;
+    graph.source.kind = source.kind == SharedVideoSource::Kind::PipeWire
+        ? GstVideoSourceKind::PipeWire
+        : GstVideoSourceKind::X11;
+    graph.source.value = source.value;
+    graph.source.target_object = source.target_object;
+    graph.encoder = options.encoder;
+    graph.nvenc_cuda_device_id = options.nvenc_cuda_device_id;
+    graph.branches.reserve(branches.size());
+    for (const auto& branch : branches) {
+        GstVideoBranch gst_branch;
+        gst_branch.encode = GstVideoEncode{
+            branch.settings.bitrate_kbps,
+            branch.settings.framerate,
+            branch.settings.key_int_max,
+            branch.settings.width,
+            branch.settings.height,
+            branch.settings.queue_buffers,
+            branch.settings.nvenc_high_quality,
+        };
+        for (const auto& [host, port] : branch.clients) {
+            gst_branch.sinks.push_back(GstVideoSink{host, port});
+        }
+        graph.branches.push_back(std::move(gst_branch));
+    }
+    return graph;
+}
+#endif
+
 class ManagedGStreamerVideoPipelineRunner final : public SharedVideoPipelineRunner {
 public:
     ManagedGStreamerVideoPipelineRunner() {
@@ -631,31 +572,7 @@ public:
         pin_nvenc_cuda_device_order();
         stop();
 #if defined(ARCHSTREAMER_HAS_GST_LIBS)
-        GstVideoGraph graph;
-        graph.source.kind = source.kind == SharedVideoSource::Kind::PipeWire
-            ? GstVideoSourceKind::PipeWire
-            : GstVideoSourceKind::X11;
-        graph.source.value = source.value;
-        graph.source.target_object = source.target_object;
-        graph.encoder = options.encoder;
-        graph.nvenc_cuda_device_id = options.nvenc_cuda_device_id;
-        graph.branches.reserve(branches.size());
-        for (const auto& branch : branches) {
-            GstVideoBranch gst_branch;
-            gst_branch.encode = GstVideoEncode{
-                branch.settings.bitrate_kbps,
-                branch.settings.framerate,
-                branch.settings.key_int_max,
-                branch.settings.width,
-                branch.settings.height,
-                branch.settings.queue_buffers,
-                branch.settings.nvenc_high_quality,
-            };
-            for (const auto& [host, port] : branch.clients) {
-                gst_branch.sinks.push_back(GstVideoSink{host, port});
-            }
-            graph.branches.push_back(std::move(gst_branch));
-        }
+        auto graph = gst_graph_from_branches(source, branches, options);
         const auto summary = managed_pipeline_summary(
             source, {}, branches, options, 1);
         std::cout << "Managed GStreamer video pipeline: " << summary << '\n';
@@ -716,40 +633,6 @@ std::string gst_worker_executable() {
     }
     return "archstreamer_gst_worker";
 }
-
-#if defined(ARCHSTREAMER_HAS_GST_LIBS)
-GstVideoGraph gst_graph_from_branches(
-    const SharedVideoSource& source,
-    const std::vector<SharedVideoBranch>& branches,
-    const H264BranchOptions& options) {
-    GstVideoGraph graph;
-    graph.source.kind = source.kind == SharedVideoSource::Kind::PipeWire
-        ? GstVideoSourceKind::PipeWire
-        : GstVideoSourceKind::X11;
-    graph.source.value = source.value;
-    graph.source.target_object = source.target_object;
-    graph.encoder = options.encoder;
-    graph.nvenc_cuda_device_id = options.nvenc_cuda_device_id;
-    graph.branches.reserve(branches.size());
-    for (const auto& branch : branches) {
-        GstVideoBranch gst_branch;
-        gst_branch.encode = GstVideoEncode{
-            branch.settings.bitrate_kbps,
-            branch.settings.framerate,
-            branch.settings.key_int_max,
-            branch.settings.width,
-            branch.settings.height,
-            branch.settings.queue_buffers,
-            branch.settings.nvenc_high_quality,
-        };
-        for (const auto& [host, port] : branch.clients) {
-            gst_branch.sinks.push_back(GstVideoSink{host, port});
-        }
-        graph.branches.push_back(std::move(gst_branch));
-    }
-    return graph;
-}
-#endif
 
 class WorkerVideoPipelineRunner final : public SharedVideoPipelineRunner {
 public:

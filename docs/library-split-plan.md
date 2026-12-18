@@ -19,8 +19,8 @@ This plan covers the host. Client libraries are covered by section 4 of
 
 Already separate: `archstreamer_core`, `archstreamer_controller`,
 `archstreamer_client`, `archstreamer_contracts`, `archstreamer_emulator_ipc`,
-`archstreamer_gpu`, `archstreamer_gst` and its worker, `archstreamer_pad_access`,
-and `runtime_cadence`.
+`archstreamer_gpu`, `archstreamer_audio`, `archstreamer_video`, `archstreamer_gst`
+and its worker, `archstreamer_pad_access`, and `runtime_cadence`.
 
 The rest is still one target, but nothing in it points the wrong way any more.
 Assigning every host file to one of the libraries below gives no disallowed
@@ -35,10 +35,10 @@ lists. CMake names take the `archstreamer_` prefix.
 |---|---|---|---|---|
 | `contracts` (exists) | The types passed between parts: `GpuTarget`, `PresentTarget`, `AudioTap`, launch environment, client info | none | 8 | 391 |
 | `emulator_ipc` (exists) | Talking to a running emulator: RetroArch network commands, melonDS control client | none | 4 | 637 |
-| `gst` (exists) | GStreamer graphs, encoder choice, worker process | none | 11 | 2,372 |
+| `gst` (exists) | GStreamer graphs, encoder choice, worker process | none | 13 | 2,385 |
 | `gpu` (exists) | GPU enumeration and the session GPU decision | `contracts` | 5 | 960 |
-| `audio` | Audio taps and fan-out | `contracts`, `gst` | 10 | 1,721 |
-| `video` | Virtual displays, capture, media server | `contracts`, `gst`, `audio`, `gpu` | 22 | 4,749 |
+| `audio` (exists) | Audio taps and fan-out | `contracts`, `gst` | 10 | 1,721 |
+| `video` (exists) | Virtual displays, capture, media server | `contracts`, `gst`, `audio`, `gpu` | 22 | 4,632 |
 | `input` | Virtual pads, keyboard, pad isolation | `contracts`, `controller`, `emulator_ipc` | 32 | 6,489 |
 | `emulators` | Emulator backends, config writers, process launch | `contracts`, `gpu`, `input`, `emulator_ipc` | 86 | 11,112 |
 | `catalog` | Game catalog, game metadata, saves, user credentials | `contracts`, `emulators` | 17 | 7,232 |
@@ -98,14 +98,17 @@ clients from `console/` to `emulator_ipc/`, and `client_info.hpp` from `client/`
 `contracts/`. `process_environment_test`, `emulator_ipc_test` and
 `gpu_selection_test` each link only the library they cover.
 
-### Phase 3: `audio`, then `video`
+### Phase 3: `audio`, then `video` (done)
 
-Remove the duplicate H.264 and PipeWire helpers from `gstreamer_media_server.cpp`
-first; `gst` already has the versions in use. Audio uses a general GStreamer
-element check that lives in the video pipeline header, so give it its own header.
-**Done when** `video_encoder_fallback_test` links only `archstreamer_video` and
-`archstreamer_gst`. Its check of the assembled launch environment needs host code,
-so move that check to a host test first.
+Removed the duplicate H.264 and PipeWire helpers from `gstreamer_media_server.cpp`
+and gave the GStreamer element check its own header, `gst/gst_element.hpp`.
+`audio_launch_environment_test` links only `archstreamer_audio`, and
+`video_encoder_fallback_test` links only `archstreamer_video` and
+`archstreamer_gst`. The check of the assembled launch environment is now
+`launch_environment_test`. Host no longer links GStreamer itself.
+
+Checked with real remote sessions of RetroArch (N64), Ryujinx and melonDS, the last
+two running at the same time.
 
 ### Phase 4: `input`, then `emulators`
 
@@ -136,9 +139,13 @@ they stay together until the earlier phases are finished. Then:
 
 - The `library_layers` test passes.
 - A Linux build with host, GUI and tests on, with all tests passing.
-- A Linux build with the host off.
+- A Linux build with the host off, and one without the GStreamer libraries.
+- One build directory configured at a time. They share `_dependencies/`.
 - A Windows build. The symbol check behind this plan covered Linux only, so
   expect a few Windows-only surprises in `video`, `input` and `emulators`.
+  Not run yet for any phase, because the Windows machine is not available. When a
+  Windows build fails, look first at files behind `WIN32` in the libraries moved
+  since the last build that worked there.
 - For phases 3 and 4, one real session each of RetroArch, Switch and melonDS with
   a remote client. The tests do not cover a full session.
 - The `ARCHITECTURE.md` of each folder whose ownership changed.

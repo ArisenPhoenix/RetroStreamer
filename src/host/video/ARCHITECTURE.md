@@ -1,6 +1,7 @@
 # src/host/video Architecture
 
-`src/host/video/` implements present surfaces and video capture/encode.
+`src/host/video/` implements present surfaces and video capture/encode. It builds
+as `archstreamer_video`, which may use `contracts`, `gst`, `audio` and `gpu`.
 
 Xvfb/Xephyr startup waits until the Unix socket accepts a connection, not merely
 until `/tmp/.X11-unix/Xn` exists, so `ximagesrc` does not race keymap compile.

@@ -1,79 +1,18 @@
 #include "host/video/gst/gst_video_pipeline.hpp"
 
+#include "host/video/gst/gst_element.hpp"
+
 #include <algorithm>
 #include <charconv>
 #include <cstdlib>
-#include <mutex>
 #include <sstream>
 #include <string>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include <unistd.h>
 
-#include <gst/gst.h>
-
 namespace archstreamer {
-namespace {
-
-std::once_flag g_gst_once;
-bool g_gst_available = false;
-
-void ensure_gst_initialized() {
-    std::call_once(g_gst_once, [] {
-        GError* error = nullptr;
-        g_gst_available = gst_init_check(nullptr, nullptr, &error);
-        if (error != nullptr) {
-            g_error_free(error);
-        }
-    });
-}
-
-} // namespace
-
-bool gst_video_element_available(const char* element) {
-    ensure_gst_initialized();
-    if (!g_gst_available || element == nullptr || element[0] == '\0') {
-        return false;
-    }
-    static std::mutex cache_mutex;
-    static std::unordered_map<std::string, bool> cache;
-    std::lock_guard lock(cache_mutex);
-    const std::string key{element};
-    if (const auto found = cache.find(key); found != cache.end()) {
-        return found->second;
-    }
-    GstElementFactory* factory = gst_element_factory_find(element);
-    const bool available = factory != nullptr;
-    if (factory != nullptr) {
-        gst_object_unref(factory);
-    }
-    cache.emplace(key, available);
-    return available;
-}
-
-bool gst_video_element_has_property(const char* element, const char* property) {
-    if (!gst_video_element_available(element) || property == nullptr || property[0] == '\0') {
-        return false;
-    }
-    static std::mutex cache_mutex;
-    static std::unordered_map<std::string, bool> cache;
-    std::lock_guard lock(cache_mutex);
-    const std::string key = std::string(element) + '\0' + property;
-    if (const auto found = cache.find(key); found != cache.end()) {
-        return found->second;
-    }
-    GstElement* instance = gst_element_factory_make(element, nullptr);
-    bool has = false;
-    if (instance != nullptr) {
-        has = g_object_class_find_property(G_OBJECT_GET_CLASS(instance), property) != nullptr;
-        gst_object_unref(instance);
-    }
-    cache.emplace(key, has);
-    return has;
-}
-
 namespace {
 
 std::string gst_parse_property(std::string_view key, std::string_view value) {
@@ -139,7 +78,7 @@ void append_h264_branch(
             << " " << gst_parse_property("option-string", "scenecut=40")
             << " ! video/x-h264,profile=constrained-baseline,stream-format=byte-stream";
     }
-    if (gst_video_element_available("h264parse")) {
+    if (gst_factory_available("h264parse")) {
         desc << " ! h264parse config-interval=-1";
     }
     std::string clients;
@@ -218,17 +157,17 @@ std::vector<GstVideoEncoder> gst_video_encoder_candidates(
 std::vector<GstVideoEncoder> gst_video_encoder_candidates(int nvenc_cuda_device_id) {
     return gst_video_encoder_candidates(
         nvenc_cuda_device_id,
-        gst_video_element_available("nvautogpuh264enc") ||
-            gst_video_element_available("nvh264enc"),
-        gst_video_element_available("vah264enc"));
+        gst_factory_available("nvautogpuh264enc") ||
+            gst_factory_available("nvh264enc"),
+        gst_factory_available("vah264enc"));
 }
 
 GstVideoH264Options gst_video_h264_options(GstVideoEncoder encoder, int nvenc_cuda_device_id) {
     const bool managed_nvenc_device_select =
         encoder == GstVideoEncoder::Nvenc &&
         nvenc_cuda_device_id >= 0 &&
-        gst_video_element_available("nvautogpuh264enc") &&
-        gst_video_element_has_property("nvautogpuh264enc", "cuda-device-id");
+        gst_factory_available("nvautogpuh264enc") &&
+        gst_factory_has_property("nvautogpuh264enc", "cuda-device-id");
     return GstVideoH264Options{
         encoder,
         managed_nvenc_device_select,

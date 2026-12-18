@@ -33,6 +33,7 @@
 #include "host/video/capture_platform.hpp"
 #include "host/session/lobby.hpp"
 #include "host/session/runtime.hpp"
+#include "host/session/slot_launch.hpp"
 #include "host/input/virtual_gamepad.hpp"
 
 #include <iostream>

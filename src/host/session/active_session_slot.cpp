@@ -2,20 +2,15 @@
 
 #include "common/cli_common.hpp"
 #include "common/participant_role.hpp"
-#include "common/serialization.hpp"
 #include "host/db/cadence_resource_lease.hpp"
 #include "host/admin/cadence_session_events.hpp"
 #include "host/db/cadence_session_tracker.hpp"
 #include "host/video/capture_platform.hpp"
-#include "host/client/client_stream_policy.hpp"
 #include "host/catalog/game_catalog.hpp"
 #include "host/host_launch_planner.hpp"
-#include "host/session/live_session_join.hpp"
 #include "host/contracts/launch.hpp"
 #include "host/link_cable_backend.hpp"
 #include "host/hardware/local_controller_bridge.hpp"
-#include "host/emulators/retroarch_config_writer.hpp"
-#include "host/emulator_ipc/retroarch_netcmd.hpp"
 #include "host/emulators/retroarch_resolve.hpp"
 #include "host/admin/save_active_sessions.hpp"
 #include "host/catalog/game_meta_store.hpp"
@@ -26,16 +21,12 @@
 #include "host/session/run_helpers.hpp"
 #include "host/audio/audio_channel.hpp"
 #include "host/session/launch_types.hpp"
+#include "host/session/slot_launch.hpp"
 #include "host/emulators/switch/switch_backend.hpp"
 #include "host/emulators/switch/ryujinx_controls.hpp"
 #include "host/emulators/nds/melonds_backend.hpp"
-#include "host/input/virtual_joypad_resolve.hpp"
-#include "host/input/pad_plan.hpp"
 #include "host/video/virtual_display.hpp"
 #include "host/input/virtual_keyboard.hpp"
-#ifndef _WIN32
-#include "host/input/linux_uinput_isolation.hpp"
-#endif
 #include "host/input/soft_keyboard_host.hpp"
 
 #include <algorithm>
@@ -49,115 +40,6 @@
 #include <utility>
 
 namespace archstreamer {
-namespace {
-
-bool should_use_slot_streaming_sink(const std::string& audio_source) {
-    if (audio_source.empty()) {
-        return true;
-    }
-    if (!audio_source.ends_with(".monitor")) {
-        return false;
-    }
-    const auto sink = audio_source.substr(0, audio_source.size() - 8);
-    return StreamingAudioSink::is_streaming_sink_name(sink);
-}
-
-void send_ds_screen_layout_to_client(
-    SessionClientConnection& client,
-    const DsScreenLayout& layout) {
-    if (client.lifecycle.connection_state != SessionConnectionState::Connected) {
-        return;
-    }
-    try {
-        client.lifecycle.stream.send_packet(serialize_packet(layout));
-    } catch (const std::exception& error) {
-        std::cerr
-            << "Failed to send DsScreenLayout to client "
-            << static_cast<int>(client.info.client_id) << ": " << error.what() << '\n';
-    }
-}
-
-void broadcast_ds_screen_layout(SessionPlan& plan, const DsScreenLayout& layout) {
-    for (auto& client : plan.clients) {
-        send_ds_screen_layout_to_client(client, layout);
-    }
-}
-
-} // namespace
-
-int parse_virtual_display_number(const std::string& virtual_display) {
-    if (virtual_display.empty() || virtual_display.front() != ':') {
-        return 99;
-    }
-    try {
-        return std::stoi(virtual_display.substr(1));
-    } catch (const std::exception&) {
-        return 99;
-    }
-}
-
-void apply_product_id_base(std::vector<VirtualGamepadIdentity>& identities, std::uint16_t base) {
-    constexpr std::uint16_t kDefault = 0xa517;
-    for (auto& identity : identities) {
-        const auto extra = identity.product_id >= kDefault
-            ? static_cast<std::uint16_t>(identity.product_id - kDefault)
-            : std::uint16_t{0};
-        identity.product_id = static_cast<std::uint16_t>(base + extra);
-    }
-}
-
-struct ActiveSaveSessionGuard {
-    std::filesystem::path root;
-    int slot = -1;
-
-    ~ActiveSaveSessionGuard() {
-        if (slot >= 0 && !root.empty()) {
-            clear_active_save_session(root, slot);
-        }
-    }
-};
-
-struct SlotLaunchEnvironment {
-    SessionLaunchEnvironment session;
-    std::string xtest_display;
-};
-
-SlotLaunchEnvironment prepare_slot_launch_environment(
-    HostAppConfig& config,
-    RetroArchLaunchConfig& launch_config,
-    int slot,
-    bool host_plays_locally,
-    const SessionId& session_id,
-    CadenceResourceLease& lease) {
-    SlotLaunchEnvironment env;
-    env.session.present = resolve_session_present_target(config, launch_config);
-    env.session.request.stream_media = config.media.audio.enabled || config.media.video.enabled;
-    env.session.request.stream_audio = config.media.audio.enabled;
-    env.session.request.host_plays_locally = host_plays_locally;
-    env.session.request.ignore_devices = *config.pads.ignore_controller;
-    env.xtest_display = env.session.present.uses_pipewire()
-        ? lease.claim_next(cadence::resource::kXtestDisplay)
-        : env.session.present.display;
-    bind_session_plug(env.session.request, env.session.present, config, env.xtest_display);
-    if (!session_id.empty()) {
-        env.session.request.session_id = session_id;
-        if (env.session.present.captures()) {
-            register_session_xtest_display(session_id, env.xtest_display);
-            std::cout
-                << "session slot " << slot << ": session " << session_id
-                << " XTest lease " << env.xtest_display << '\n';
-        }
-    }
-
-    const auto gpu = resolve_session_gpu_selection(
-        config.gpu,
-        env.session.present,
-        "session slot " + std::to_string(slot) + ": ");
-    env.session.gpu = std::move(gpu);
-    apply_session_gpu_to_launch_request(env.session.request, env.session.gpu);
-    return env;
-}
-
 ActiveSessionSlot::ActiveSessionSlot(ActiveSessionSlotConfig config)
     : config_(std::move(config))
     , slot_config_(config_.host_config) {
@@ -219,82 +101,11 @@ void ActiveSessionSlot::join() {
 }
 
 void ActiveSessionSlot::enqueue_join(PendingSessionJoin join) {
-    std::lock_guard lock(join_mutex_);
-    pending_joins_.push(std::move(join));
+    joins_.enqueue(std::move(join));
 }
 
 void ActiveSessionSlot::request_gba_netplay_relaunch(GbaNetplayRelaunchRequest request) {
-    std::lock_guard lock(gba_netplay_mutex_);
-    pending_gba_netplay_ = std::move(request);
-}
-
-std::optional<GbaNetplayRelaunchRequest> ActiveSessionSlot::consume_gba_netplay_relaunch() {
-    std::lock_guard lock(gba_netplay_mutex_);
-    if (!pending_gba_netplay_.has_value()) {
-        return std::nullopt;
-    }
-    auto request = std::move(*pending_gba_netplay_);
-    pending_gba_netplay_.reset();
-    return request;
-}
-
-void ActiveSessionSlot::apply_slot_child_environment(RetroArchLaunchConfig& launch_config) const {
-    ProcessEnvironment env;
-    env.merge_pairs(launch_config.environment);
-    for (const auto& key : launch_config.unset_environment) {
-        env.add_unset(key);
-    }
-    // Channel owns the authoritative Pulse identity for this slot.
-    if (audio_channel_ != nullptr) {
-        env.merge(audio_channel_->launch_env());
-    }
-#ifndef _WIN32
-    // The host holds an exclusive grab on this slot's pads. Without the inherited
-    // fds the emulator opens the nodes itself and never sees a button press.
-    contribute_isolated_pad_environment(env, gamepads_.get());
-#endif
-    launch_config.environment = std::move(env.entries);
-    launch_config.unset_environment = std::move(env.unset);
-}
-
-void ActiveSessionSlot::adopt_relaunched_emulator() {
-    const auto pid = session_runtime_->emulator().process_id();
-    if (!pid.has_value()) {
-        return;
-    }
-    cadence_tracker_.claim_emulator_pid(*pid);
-    if (audio_channel_ != nullptr && slot_config_.media.audio.enabled) {
-        audio_channel_->set_emulator_pid(*pid);
-        park_session_game_audio(audio_channel_.get());
-    }
-}
-
-RetroArchOverrideParams ActiveSessionSlot::make_relaunch_override_params(
-    RetroArchPort players,
-    const std::filesystem::path& core_path,
-    const RelaunchContext& ctx) const {
-    RetroArchOverrideParams override_params;
-    override_params.first_virtual_joypad_index = virtual_joypad_index_;
-    override_params.identities = &config_.launch_plan.virtual_identities;
-    override_params.joypad_driver = slot_config_.pads.retroarch_joypad_driver;
-    override_params.players = players;
-    override_params.save_profile = &save_profile_;
-    override_params.realtime_pacing = slot_config_.media.audio.enabled || slot_config_.media.video.enabled;
-    override_params.capture_fullscreen = ctx.capture.present.captures();
-    override_params.capture_resolution = ctx.capture.video_resolution;
-    const bool have_gpu = ctx.capture.resolved_gpu.has_value();
-    override_params.vulkan_gpu_index =
-        (!ctx.capture.present.captures() && have_gpu)
-            ? ctx.capture.resolved_gpu->vulkan_index
-            : -1;
-    override_params.system_key = system_key_;
-    override_params.core_path = core_path;
-    override_params.resolution_scale = slot_config_.emulator.resolution.retroarch_scale;
-    override_params.slot_index = config_.slot_index;
-    override_params.network_cmd_port = config_.plan.control.retroarch_netcmd_port;
-    override_params.display_layout =
-        resolve_session_plan_participants(save_profile_.username, config_.plan).display_layout;
-    return override_params;
+    link_relaunch_.request_gba_netplay(std::move(request));
 }
 
 std::optional<std::string> ActiveSessionSlot::poll_session_monitor_stop() {
@@ -308,133 +119,6 @@ std::optional<std::string> ActiveSessionSlot::poll_session_monitor_stop() {
     }
     return std::nullopt;
 }
-
-std::optional<std::string> ActiveSessionSlot::handle_pending_link_promotion() {
-    auto& plan = config_.plan;
-    if (!plan.link.pending_promotion) {
-        return std::nullopt;
-    }
-    plan.link.pending_promotion = false;
-    LinkPromotionRequest promotion;
-    promotion.logical_host_client_id = plan.link.pending_host_client_id;
-    promotion.logical_client_client_id = plan.link.pending_client_client_id;
-    promotion.logical_host_username = plan.link.pending_host_username;
-    promotion.logical_client_username = plan.link.pending_client_username;
-    promotion.system_key = plan.game.system_key;
-
-    auto link_runtime = promote_to_link_runtime(std::move(session_runtime_), std::move(promotion));
-    if (!link_runtime) {
-        return "link promotion failed";
-    }
-    std::cout
-        << "session slot " << config_.slot_index << ": link runtime "
-        << link_runtime->kind_name() << '\n';
-    send_retroarch_netcmd(
-        "SHOW_MSG Link runtime: peer instance pending",
-        plan.control.retroarch_netcmd_port);
-    session_runtime_ = std::move(link_runtime);
-    return std::nullopt;
-}
-
-std::optional<std::string> ActiveSessionSlot::handle_gb_link_relaunch(const RelaunchContext& ctx) {
-    auto& plan = config_.plan;
-    if (session_runtime_ == nullptr ||
-        session_runtime_->launch_config().standalone ||
-        !plan.link.cable.consume_relaunch_request()) {
-        return std::nullopt;
-    }
-#if defined(ARCHSTREAMER_DEBUG_GB_LINK)
-    const auto link_core = plan.link.cable.pending_core_path();
-    if (!link_core.has_value()) {
-        return std::nullopt;
-    }
-    if (ctx.launch_env_request == nullptr) {
-        return "link cable relaunch failed (missing launch env)";
-    }
-    session_runtime_->stop_emulator();
-    auto& relaunch_config = session_runtime_->launch_config();
-    relaunch_config.core_path = *link_core;
-    LinkCableBackend::write_dual_gb_core_options();
-    apply_retroarch_override_and_env(
-        relaunch_config,
-        make_relaunch_override_params(
-            std::max<RetroArchPort>(config_.launch_plan.players, 2),
-            relaunch_config.core_path,
-            ctx),
-        *ctx.launch_env_request);
-    apply_slot_child_environment(relaunch_config);
-    session_runtime_->start_emulator();
-    if (!wait_emulator_running(*session_runtime_)) {
-        return "link cable relaunch failed (RetroArch exited immediately)";
-    }
-    adopt_relaunched_emulator();
-    send_retroarch_netcmd(
-        "SHOW_MSG Link cable active — Cable Club",
-        plan.control.retroarch_netcmd_port);
-#else
-    (void)ctx;
-    std::cerr
-        << "session slot " << config_.slot_index
-        << ": link cable relaunch ignored (debug off)\n";
-#endif
-    return std::nullopt;
-}
-
-std::optional<std::string> ActiveSessionSlot::handle_gba_netplay_relaunch(const RelaunchContext& ctx) {
-    const auto gba = consume_gba_netplay_relaunch();
-    if (!gba.has_value()) {
-        return std::nullopt;
-    }
-    if (session_runtime_ == nullptr || session_runtime_->launch_config().standalone) {
-        std::cerr
-            << "session slot " << config_.slot_index
-            << ": GBA netplay ignored (standalone emulator)\n";
-        return std::nullopt;
-    }
-    if (ctx.launch_env_request == nullptr) {
-        return "GBA netplay relaunch failed (missing launch env)";
-    }
-
-    // Client connects after host has time to bind --host.
-    if (!gba->is_host) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(2000));
-    }
-    std::cout
-        << "session slot " << config_.slot_index << ": GBA netplay relaunch as "
-        << (gba->is_host ? "host" : "client")
-        << " port=" << gba->port
-        << " core=" << gba->core_path << '\n';
-    session_runtime_->stop_emulator();
-    auto& relaunch_config = session_runtime_->launch_config();
-    if (!gba->core_path.empty()) {
-        relaunch_config.core_path = gba->core_path;
-    }
-    LinkCableBackend::apply_netplay_launch_args(
-        relaunch_config.extra_args,
-        gba->is_host,
-        gba->port,
-        gba->nick);
-    apply_retroarch_override_and_env(
-        relaunch_config,
-        make_relaunch_override_params(
-            config_.launch_plan.players,
-            relaunch_config.core_path,
-            ctx),
-        *ctx.launch_env_request);
-    apply_slot_child_environment(relaunch_config);
-    session_runtime_->start_emulator();
-    if (!wait_emulator_running(*session_runtime_, 20)) {
-        return "GBA netplay relaunch failed (RetroArch exited immediately)";
-    }
-    adopt_relaunched_emulator();
-    send_retroarch_netcmd(
-        gba->is_host
-            ? "SHOW_MSG GBA cable host ready — Cable Club"
-            : "SHOW_MSG GBA cable connected — Cable Club",
-        config_.plan.control.retroarch_netcmd_port);
-    return std::nullopt;
-}
-
 
 void ActiveSessionSlot::thread_main() {
     try {
@@ -523,192 +207,6 @@ void ActiveSessionSlot::shutdown_media_and_clients(const std::string& end_reason
     send_session_ended_to_clients(config_.plan, end_reason);
 }
 
-void ActiveSessionSlot::publish_connected_presence(
-    ClientId client_id,
-    const ClientHello& hello,
-    const SessionPlan& plan) const {
-    auto info = ClientInfo{};
-    info.client_id = client_id;
-    info.username = hello.username;
-    publish_connected_client(
-        config_.host_config.save_root,
-        make_connected_client_presence(
-            std::move(info),
-            config_.slot_index,
-            plan.game.selected_game_id,
-            "session",
-            hello.requested_players > 0));
-}
-
-SessionClientConnection* ActiveSessionSlot::attach_pending_join(
-    ClientId client_id,
-    std::uint64_t udp_session_token,
-    const MediaEndpoint& endpoint,
-    SessionClientConnection* reconnecting_client,
-    PendingSessionJoin& pending,
-    SessionPlan& plan) {
-    if (reconnecting_client != nullptr) {
-        reset_reconnected_session_client(
-            *reconnecting_client,
-            pending.request.hello,
-            std::move(pending.request.stream),
-            plan,
-            endpoint);
-        std::cout
-            << "session slot " << config_.slot_index << ": player "
-            << static_cast<int>(client_id)
-            << " reconnected username=" << pending.request.hello.username
-            << " (replaced prior control socket).\n";
-        record_client_joined(
-            config_.slot_index,
-            pending.request.hello.username,
-            plan.game.selected_game_id,
-            "reconnect",
-            cadence_tracker_.session_id());
-        publish_connected_presence(client_id, pending.request.hello, plan);
-        return reconnecting_client;
-    } else {
-        plan.clients.push_back(make_session_client(
-            client_id,
-            pending.request.hello,
-            std::move(pending.request.stream)));
-        plan.clients.back().info.udp_session_token = udp_session_token;
-        std::cout
-            << "session slot " << config_.slot_index << ": late viewer "
-            << static_cast<int>(client_id)
-            << " joined username=" << pending.request.hello.username << ".\n";
-        record_client_joined(
-            config_.slot_index,
-            pending.request.hello.username,
-            plan.game.selected_game_id,
-            pending.request.hello.requested_players > 0 ? "player" : "viewer",
-            cadence_tracker_.session_id());
-        publish_connected_presence(client_id, pending.request.hello, plan);
-        return &plan.clients.back();
-    }
-}
-
-
-void ActiveSessionSlot::drain_pending_joins() {
-    std::vector<PendingSessionJoin> joins;
-    {
-        std::lock_guard lock(join_mutex_);
-        while (!pending_joins_.empty()) {
-            joins.push_back(std::move(pending_joins_.front()));
-            pending_joins_.pop();
-        }
-    }
-
-    auto& plan = config_.plan;
-    for (auto& pending : joins) {
-        try {
-            if (media_server_ == nullptr) {
-                throw std::runtime_error("media server unavailable for pending join");
-            }
-
-            // Same control handshake as a fresh lobby join:
-            // Welcome → Seats → Ready → MediaEndpoint → SessionStarting.
-            // Skipping Welcome left Android (and any ClientHello waiter) hanging on an
-            // open TCP with no heartbeats until the reconnect seat timed out.
-            const auto join = resolve_live_session_join_target(
-                plan,
-                pending.request.hello,
-                pending.is_reconnect);
-            auto endpoint = send_live_session_join_handshake(LiveSessionJoinHandshake{
-                pending.request.stream,
-                pending.request.hello,
-                join.client_id,
-                join.udp_session_token,
-                plan,
-                make_media_plan_config(slot_config_.media),
-                media_index_,
-                *media_server_,
-            });
-            auto* joined_client =
-                attach_pending_join(
-                    join.client_id,
-                    join.udp_session_token,
-                    endpoint,
-                    join.reconnecting_client,
-                    pending,
-                    plan);
-
-            if (input_router_ != nullptr) {
-                std::vector<ClientInfo> clients;
-                clients.reserve(plan.clients.size());
-                for (const auto& client : plan.clients) {
-                    clients.push_back(client.info);
-                }
-                input_router_->set_udp_session_tokens(std::move(clients));
-            }
-            if (config_.input_demux != nullptr && input_router_ != nullptr) {
-                config_.input_demux->register_router(join.client_id, input_router_.get());
-            }
-
-            // Late join / reconnect: push current bottom-screen hit target if known.
-            if (last_ds_screen_layout_.has_value()) {
-                send_ds_screen_layout_to_client(*joined_client, *last_ds_screen_layout_);
-            }
-        } catch (const std::exception& error) {
-            try {
-                pending.request.stream.send_packet(serialize_packet(ErrorPacket{error.what()}));
-            } catch (const std::exception&) {
-            }
-            std::cerr
-                << "session slot " << config_.slot_index << ": rejected pending join: "
-                << error.what() << '\n';
-        }
-    }
-}
-
-struct SlotBackendPrepareRequest {
-    int slot = 0;
-    SessionPlan& plan;
-    SessionBackendPrepareContext& backend;
-    VirtualKeyboard* keyboard = nullptr;
-};
-
-void prepare_slot_backend(const SlotBackendPrepareRequest& req) {
-    try {
-        req.backend.input.devices.keyboard.standalone_soft_keyboard =
-            req.plan.control.soft_keyboard;
-        const auto result = prepare_session_emulator_backend(
-            req.backend,
-            SessionBackendPrepareOptions{
-                req.slot,
-                false,
-                session_prefers_switch_handheld_mode(req.plan),
-                req.plan.control.retroarch_netcmd_port,
-                req.keyboard,
-            });
-        if (result.soft_keyboard) {
-            req.plan.control.soft_keyboard = result.soft_keyboard;
-        }
-    } catch (const std::runtime_error& error) {
-        send_error_to_session_clients(req.plan, error.what());
-        throw;
-    }
-}
-
-void print_session_info(
-    int slot,
-    const HostLaunchPlan& launch_plan,
-    const RetroArchLaunchConfig& launch_config,
-    const HostAppConfig& config,
-    const SaveProfile& save_profile) {
-    std::cout
-        << "session slot " << slot << ": selected game " << launch_plan.game_id
-        << "\nRetroArch: " << launch_config.retroarch_path
-        << "\nCore:      " << launch_config.core_path
-        << "\nContent:   " << launch_config.content_path
-        << "\nMode:      " << session_mode_name(launch_plan.session_mode)
-        << "\nPlayers:   " << static_cast<int>(launch_plan.players)
-        << "\nHostRole:  " << participant_role_name(config.host_role)
-        << "\nJoypad:    " << config.pads.retroarch_joypad_driver
-        << "\nUser:      " << save_profile.username
-        << '\n';
-}
-
 void ActiveSessionSlot::cleanup(
     int slot,
     SessionBackendState& backends,
@@ -752,8 +250,7 @@ void ActiveSessionSlot::cleanup(
         melonds_touch_ctrl_->close_touch_channel();
         melonds_touch_ctrl_.reset();
     }
-    last_ds_screen_layout_.reset();
-    last_ds_screen_query_ = {};
+    ds_screen_.reset();
     unplug_session_keyboard(keyboard_.get());
     keyboard_.reset();
 
@@ -902,13 +399,13 @@ void ActiveSessionSlot::run_session() {
         return false;
     };
 
-
     // Advertise clients as Connected while the emulator boots (before Active).
     for (const auto& client : plan.clients) {
         if (client.info.username.empty()) {
             continue;
         }
-        publish_connected_presence(client.info.client_id, client.hello, plan);
+        publish_slot_client_presence(
+            config_.host_config.save_root, slot, client.info.client_id, client.hello, plan);
     }
 
 #if defined(ARCHSTREAMER_DEBUG_GB_LINK)
@@ -986,7 +483,6 @@ void ActiveSessionSlot::run_session() {
         launch_env.session.present,
         launch_env.session.gpu.resolved_gpu,
         config.media.video.resolution);
-    virtual_joypad_index_ = devices.input.virtual_joypad_index;
 
     auto backend_context = make_session_backend_prepare_context(
         config,
@@ -1012,7 +508,7 @@ void ActiveSessionSlot::run_session() {
         launch_env.session.gpu.resolved_gpu,
         launch_env.session.request);
 
-    apply_slot_child_environment(launch_config);
+    apply_slot_child_environment(launch_config, audio_channel_.get(), gamepads_.get());
 
     if (config.media.audio.enabled) {
         park_session_game_audio(audio_channel_.get());
@@ -1147,7 +643,8 @@ void ActiveSessionSlot::run_session() {
                 plan.game.selected_game_id,
                 client.hello.requested_players > 0 ? "player" : "viewer",
                 cadence_tracker_.session_id());
-            publish_connected_presence(client.info.client_id, client.hello, plan);
+            publish_slot_client_presence(
+                config_.host_config.save_root, slot, client.info.client_id, client.hello, plan);
         }
         if (plan.host_hello.has_value() && !plan.host_hello->username.empty()) {
             record_client_joined(
@@ -1174,13 +671,24 @@ void ActiveSessionSlot::run_session() {
     }
 
     std::optional<std::string> session_end_reason;
-    const RelaunchContext relaunch_ctx{
-        SessionCaptureDevices{
+    const SessionRelaunchContext relaunch_ctx{
+        .slot = slot,
+        .plan = plan,
+        .launch_plan = launch_plan,
+        .config = config,
+        .save_profile = save_profile_,
+        .system_key = system_key_,
+        .virtual_joypad_index = devices.input.virtual_joypad_index,
+        .capture = SessionCaptureDevices{
             launch_env.session.gpu.resolved_gpu,
             launch_env.session.present,
             config.media.video.resolution,
         },
-        &launch_env.session.request,
+        .launch_env_request = launch_env.session.request,
+        .runtime = session_runtime_,
+        .gamepads = gamepads_.get(),
+        .audio_channel = audio_channel_.get(),
+        .cadence = cadence_tracker_,
     };
     SessionLoopCadence loop_cadence(
         local_bridge.has_value() ? &*local_bridge : nullptr,
@@ -1209,13 +717,23 @@ void ActiveSessionSlot::print_session_data(int slot, const SessionPlan& plan) {
         cadence_tracker_.session_id());
 }
 
-
 void ActiveSessionSlot::poll_while(
     const std::function<bool()>& should_stop,
     std::optional<std::string>& session_end_reason,
-    const RelaunchContext& relaunch_ctx) {
+    const SessionRelaunchContext& relaunch_ctx) {
     while (!should_stop() && session_runtime_->emulator_running()) {
-        drain_pending_joins();
+        joins_.drain(SessionJoinContext{
+            .slot = config_.slot_index,
+            .plan = config_.plan,
+            .config = slot_config_,
+            .presence_root = config_.host_config.save_root,
+            .media_index = media_index_,
+            .media_server = media_server_.get(),
+            .input_router = input_router_.get(),
+            .input_demux = config_.input_demux,
+            .ds_screen = ds_screen_,
+            .cadence = cadence_tracker_,
+        });
         if (take_local_session_view_request(slot_config_.save_root, config_.slot_index)) {
             if (local_view_uri_.empty() && media_server_ != nullptr) {
                 try {
@@ -1268,15 +786,7 @@ void ActiveSessionSlot::poll_while(
                 ryujinx.startup_watchdog.reset();
             }
         }
-        if (const auto reason = handle_pending_link_promotion(); reason.has_value()) {
-            session_end_reason = reason;
-            break;
-        }
-        if (const auto reason = handle_gb_link_relaunch(relaunch_ctx); reason.has_value()) {
-            session_end_reason = reason;
-            break;
-        }
-        if (const auto reason = handle_gba_netplay_relaunch(relaunch_ctx); reason.has_value()) {
+        if (const auto reason = link_relaunch_.poll(relaunch_ctx); reason.has_value()) {
             session_end_reason = reason;
             break;
         }
@@ -1297,20 +807,7 @@ void ActiveSessionSlot::poll_while(
 
         // Poll melonDS screen AABBs so client touch hit-target follows swap/emphasis.
         if (melonds_touch_ctrl_ != nullptr) {
-            const auto now = std::chrono::steady_clock::now();
-            constexpr auto kDsScreenPollInterval = std::chrono::milliseconds(250);
-            if (last_ds_screen_query_.time_since_epoch().count() == 0 ||
-                now - last_ds_screen_query_ >= kDsScreenPollInterval) {
-                last_ds_screen_query_ = now;
-                DsScreenLayout layout;
-                if (melonds_touch_ctrl_->query_screens(layout)) {
-                    if (!last_ds_screen_layout_.has_value() ||
-                        *last_ds_screen_layout_ != layout) {
-                        last_ds_screen_layout_ = layout;
-                        broadcast_ds_screen_layout(config_.plan, layout);
-                    }
-                }
-            }
+            ds_screen_.poll(*melonds_touch_ctrl_, config_.plan);
         }
     }
 }

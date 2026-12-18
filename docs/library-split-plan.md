@@ -151,12 +151,16 @@ Done:
   quality moved to `session/session_video_controller` and
   `client/session_video_ceiling`, and link requests to
   `session/session_link_requests`.
+- `active_session_slot.cpp` (1,318 lines) is now starting, running and ending a
+  session, at 815 lines. Startup helpers moved to `session/slot_launch`, joins and
+  reconnects to `session/session_join_queue`, restarts for linked games to
+  `session/session_link_relaunch`, and DS touch layout to
+  `session/ds_screen_tracker`.
 
 Still to do:
 
 - Split the remaining large files where a clear boundary exists:
-  `active_session_slot.cpp` here, `save_manager.cpp` in catalog, and
-  `gstreamer_media_server.cpp` in video.
+  `save_manager.cpp` in catalog and `gstreamer_media_server.cpp` in video.
 
 ## Checks for every phase
 

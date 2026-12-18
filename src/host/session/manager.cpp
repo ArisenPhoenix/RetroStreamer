@@ -5,6 +5,7 @@
 #include "host/session/live_session_join.hpp"
 #include "host/session/lobby.hpp"
 #include "host/session/slot_lease.hpp"
+#include "host/session/slot_launch.hpp"
 
 #include <algorithm>
 #include <atomic>

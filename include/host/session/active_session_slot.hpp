@@ -11,10 +11,13 @@
 #include "host/emulators/save_profile.hpp"
 #include "host/emulators/switch/ryujinx_startup_watchdog.hpp"
 #include "host/session/control_monitor.hpp"
+#include "host/session/ds_screen_tracker.hpp"
 #include "host/session/launch_assemble.hpp"
 #include "host/session/launch_types.hpp"
 #include "host/session/lobby.hpp"
 #include "host/session/runtime.hpp"
+#include "host/session/session_join_queue.hpp"
+#include "host/session/session_link_relaunch.hpp"
 #include "host/session/slot_lease.hpp"
 #include "host/session/types.hpp"
 #include "host/video/capture_platform.hpp"
@@ -34,7 +37,6 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <queue>
 #include <string>
 #include <thread>
 #include <utility>
@@ -112,18 +114,6 @@ private:
     void thread_main();
     void run_session();
     void print_session_data(int slot, const SessionPlan& plan);
-    void publish_connected_presence(
-        ClientId client_id,
-        const ClientHello& hello,
-        const SessionPlan& plan) const;
-    SessionClientConnection* attach_pending_join(
-        ClientId client_id,
-        std::uint64_t udp_session_token,
-        const MediaEndpoint& endpoint,
-        SessionClientConnection* reconnecting_client,
-        PendingSessionJoin& pending,
-        SessionPlan& plan);
-
     void cleanup(
         int slot,
         SessionBackendState& backends,
@@ -131,40 +121,16 @@ private:
         std::optional<std::string> session_end_reason,
         const std::function<bool()>& should_stop);
 
-    void drain_pending_joins();
     void register_input_clients();
     void unregister_input_clients();
     void shutdown_media_and_clients(const std::string& end_reason);
-    std::optional<GbaNetplayRelaunchRequest> consume_gba_netplay_relaunch();
-
-    /** Locals needed by mid-session RetroArch relaunches (GB link / GBA netplay). */
-    struct RelaunchContext {
-        SessionCaptureDevices capture;
-        EmulatorLaunchEnvRequest* launch_env_request = nullptr;
-    };
     void poll_while(
         const std::function<bool()>& should_stop,
         std::optional<std::string>& session_end_reason,
-        const RelaunchContext& relaunch_ctx);
-
-    /**
-     * Add this slot's audio identity and held pads to the emulator environment.
-     * Needed before every start: building the launch env replaces the old one.
-     */
-    void apply_slot_child_environment(RetroArchLaunchConfig& launch_config) const;
-    /** Point audio tracking and the cadence record at the restarted emulator. */
-    void adopt_relaunched_emulator();
-
-    RetroArchOverrideParams make_relaunch_override_params(
-        RetroArchPort players,
-        const std::filesystem::path& core_path,
-        const RelaunchContext& ctx) const;
+        const SessionRelaunchContext& relaunch_ctx);
 
     /** nullopt = keep running; set = end session with this reason. */
     std::optional<std::string> poll_session_monitor_stop();
-    std::optional<std::string> handle_pending_link_promotion();
-    std::optional<std::string> handle_gb_link_relaunch(const RelaunchContext& ctx);
-    std::optional<std::string> handle_gba_netplay_relaunch(const RelaunchContext& ctx);
 
     ActiveSessionSlotConfig config_;
     std::thread worker_;
@@ -173,20 +139,15 @@ private:
     mutable std::mutex destroy_mutex_;
     std::optional<std::string> request_destroy_reason_;
 
-    std::mutex join_mutex_;
-    std::queue<PendingSessionJoin> pending_joins_;
-
-    std::mutex gba_netplay_mutex_;
-    std::optional<GbaNetplayRelaunchRequest> pending_gba_netplay_;
+    SessionJoinQueue joins_;
+    SessionLinkRelaunch link_relaunch_;
 
     std::unique_ptr<HostVirtualGamepadBus> gamepads_;
     std::unique_ptr<VirtualKeyboard> keyboard_;
     std::unique_ptr<InputRouter> input_router_;
     /** Persistent melonDS ctrl socket for remoted stylus (TouchInput). */
     std::unique_ptr<MelonDsCtrlClient> melonds_touch_ctrl_;
-    /** Last DS screen layout broadcast to clients (for change detection + late joins). */
-    std::optional<DsScreenLayout> last_ds_screen_layout_;
-    std::chrono::steady_clock::time_point last_ds_screen_query_{};
+    DsScreenTracker ds_screen_;
     /** Owns per-slot Pulse sink + application.id for concurrent audio. */
     std::unique_ptr<SessionAudioChannel> audio_channel_;
     std::unique_ptr<MediaServer> media_server_;
@@ -209,7 +170,6 @@ private:
     std::string system_key_;
     std::size_t media_index_ = 0;
     std::string local_view_uri_;
-    std::size_t virtual_joypad_index_ = 0;
     PresentTarget present_;
     HostAppConfig slot_config_;
     /** True after cadence session_started until session_ended is recorded. */
@@ -227,11 +187,5 @@ inline std::uint8_t clamp_max_session_slots(std::uint8_t clients) {
     }
     return clients;
 }
-
-/** Display number out of a `:N` string; 99 when unparseable. */
-int parse_virtual_display_number(const std::string& virtual_display);
-
-/** Set virtual pad product ids from a cadence-claimed base. */
-void apply_product_id_base(std::vector<VirtualGamepadIdentity>& identities, std::uint16_t base);
 
 } // namespace archstreamer

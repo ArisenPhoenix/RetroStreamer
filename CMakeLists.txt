@@ -598,6 +598,7 @@ if(ARCHSTREAMER_BUILD_HOST)
         src/host/session/backend_state.cpp
         src/host/session/control_monitor.cpp
         src/host/session/direct_session_launch.cpp
+        src/host/session/ds_screen_tracker.cpp
         src/host/session/emulator_backend.cpp
         src/host/session/host_session_hub.cpp
         src/host/session/launch_assemble.cpp
@@ -607,8 +608,11 @@ if(ARCHSTREAMER_BUILD_HOST)
         src/host/session/manager.cpp
         src/host/session/run_helpers.cpp
         src/host/session/runtime.cpp
+        src/host/session/session_join_queue.cpp
+        src/host/session/session_link_relaunch.cpp
         src/host/session/session_link_requests.cpp
         src/host/session/session_video_controller.cpp
+        src/host/session/slot_launch.cpp
         src/host/session/slot_lease.cpp
         src/host/user/controls_db_sync.cpp
     )

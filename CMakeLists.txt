@@ -402,11 +402,15 @@ if(ARCHSTREAMER_BUILD_HOST)
         )
         add_library(archstreamer_video
             src/host/video/gamescope_pipewire_node.cpp
+            src/host/video/gst_engine_pipelines.cpp
+            src/host/video/gst_launch_pipeline.cpp
             src/host/video/gstreamer_media_server.cpp
+            src/host/video/gstreamer_video_fanout.cpp
             src/host/video/linux_capture_platform.cpp
             src/host/video/posix_capture_launch_environment.cpp
             src/host/video/posix_x_display_number.cpp
             src/host/video/rtp_frame_pace_debug.cpp
+            src/host/video/video_pipeline.cpp
             src/host/video/virtual_display.cpp
         )
     endif()

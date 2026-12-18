@@ -132,7 +132,7 @@ The catalog, game metadata, save and credential files moved to `catalog/`. Only
 paths and includes changed. `game_catalog_probe`, `asset_probe`,
 `steam_art_import` and `catalog_repair` link only `archstreamer_catalog`.
 
-### Phase 6: what remains in `host` (in progress)
+### Phase 6: what remains in `host` (done)
 
 Done:
 
@@ -163,10 +163,10 @@ Done:
   lines. Each way saves are stored is a `SaveFormat` in its own file under
   `catalog/saves/`, and user profiles moved to `catalog/save_users`.
   `save_manager_test` links only `archstreamer_catalog`.
-
-Still to do:
-
-- Split `gstreamer_media_server.cpp` in video where a clear boundary exists.
+- `gstreamer_media_server.cpp` (1,857 lines) is now joining video, audio and the
+  virtual display, at 266 lines. Deciding who gets which encode moved to
+  `video/gstreamer_video_fanout`, and starting one encode to `video/video_pipeline`
+  and its runners.
 
 ## Checks for every phase
 

@@ -25,6 +25,6 @@ Not yet cohesive:
   that (`make_media_plan_config`) and passes it to `MediaServer.start()`.
   Sync is a client playback choice.
 - `gst/` owns GStreamer encode commands (`GstVideoCommand` / `GstVideoEngine`).
-  MediaServer still builds the parse-launch string and calls the engine
-  in the `archstreamer_gst_worker` process (one per pipeline).
+  `video_pipeline` builds the graph and calls the engine in the
+  `archstreamer_gst_worker` process (one per pipeline).
   `ARCHSTREAMER_VIDEO_PIPELINE=managed` keeps the in-process engine.

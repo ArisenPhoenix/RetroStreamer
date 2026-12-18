@@ -5,12 +5,12 @@
 
 #ifdef ARCHSTREAMER_HAS_HOST
 #include "archstreamer/runtime_cadence/cadence.hpp"
-#include "host/console/game_catalog.hpp"
-#include "host/console/game_catalog_scanner.hpp"
-#include "host/db/game_meta_store.hpp"
+#include "host/catalog/game_catalog.hpp"
+#include "host/catalog/game_catalog_scanner.hpp"
+#include "host/catalog/game_meta_store.hpp"
 #include "host/emulators/libretro_core_registry.hpp"
 #include "host/db/save_active_sessions.hpp"
-#include "host/save_manager.hpp"
+#include "host/catalog/save_manager.hpp"
 #include "host/emulators/save_profile.hpp"
 #include "host/emulators/ps2_memcard.hpp"
 #endif

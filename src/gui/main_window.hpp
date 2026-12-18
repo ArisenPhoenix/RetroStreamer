@@ -14,7 +14,7 @@
 #ifdef ARCHSTREAMER_HAS_HOST
 #include "client/client_media_playback.hpp"
 #include "host/contracts/media.hpp"
-#include "host/save_manager.hpp"
+#include "host/catalog/save_manager.hpp"
 #endif
 
 #include <QMainWindow>

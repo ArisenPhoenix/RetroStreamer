@@ -21,11 +21,11 @@ Already separate: `archstreamer_core`, `archstreamer_controller`,
 `archstreamer_client`, `archstreamer_contracts`, `archstreamer_emulator_ipc`,
 `archstreamer_gpu`, `archstreamer_audio`, `archstreamer_video`, `archstreamer_gst`
 and its worker, `archstreamer_input`, `archstreamer_emulators`,
-`archstreamer_pad_access`, and `runtime_cadence`.
+`archstreamer_catalog`, `archstreamer_pad_access`, and `runtime_cadence`.
 
-The rest is still one target, but nothing in it points the wrong way any more.
-Assigning every host file to one of the libraries below gives no disallowed
-includes, and a check of the symbols in a Linux build found none either.
+What is left in `archstreamer_host` is sessions, lobby, control connections and
+startup, about 15,000 lines. It depends on every library above and none of them
+depends on it.
 
 ## Target libraries
 
@@ -42,7 +42,7 @@ lists. CMake names take the `archstreamer_` prefix.
 | `video` (exists) | Virtual displays, capture, media server | `contracts`, `gst`, `audio`, `gpu` | 22 | 4,632 |
 | `input` (exists) | Virtual pads, keyboard, pad isolation | `contracts`, `controller`, `emulator_ipc` | 32 | 6,489 |
 | `emulators` (exists) | Emulator backends, config writers, process launch | `contracts`, `gpu`, `input`, `emulator_ipc` | 86 | 11,112 |
-| `catalog` | Game catalog, game metadata, saves, user credentials | `contracts`, `emulators` | 17 | 7,232 |
+| `catalog` (exists) | Game catalog, game metadata, saves, user credentials | `contracts`, `emulators` | 17 | 7,232 |
 | `host` | Sessions, lobby, control connection, startup | everything above | 70 | 15,408 |
 
 [scripts/check_layers.py](../scripts/check_layers.py) holds the same table in
@@ -50,9 +50,8 @@ code and is the authority on which file belongs where. Run it with `-v` for
 current line counts.
 
 Each library gets its own folder under `src/host/` and `include/host/` when it is
-created, so a file's path says which library owns it. Until then a few files sit
-in a folder that suggests another owner, such as `save_manager` (catalog) at the
-root of `host/`.
+created, so a file's path says which library owns it. Folders without a library of
+their own belong to `host`.
 
 ## Rules
 
@@ -124,11 +123,11 @@ links X11 itself.
 No live session was needed: every compiled function kept its name and size, and
 each library links completely without the rest of the host.
 
-### Phase 5: `catalog`
+### Phase 5: `catalog` (done)
 
-This one has consumers waiting: the catalog tools currently link the whole host.
-**Done when** `game_catalog_probe` and `catalog_repair` link only
-`archstreamer_catalog`.
+The catalog, game metadata, save and credential files moved to `catalog/`. Only
+paths and includes changed. `game_catalog_probe`, `asset_probe`,
+`steam_art_import` and `catalog_repair` link only `archstreamer_catalog`.
 
 ### Phase 6: what remains in `host`
 

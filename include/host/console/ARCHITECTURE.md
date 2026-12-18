@@ -1,10 +1,6 @@
 # include/host/console Architecture
 
-`include/host/console/` defines catalog and content boundaries.
+`include/host/console/` defines content/assets resolution (`launch_content.hpp`).
 
-This bucket owns:
-
-- game catalog scanning, repair, and metadata (`GameConfig`);
-- content/assets resolution (`launch_content.hpp`).
-
-Emulator configuration and processes belong in `host/emulators/`.
+The game catalog belongs in `host/catalog/` and emulator configuration and
+processes in `host/emulators/`.

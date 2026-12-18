@@ -1,6 +1,6 @@
 #pragma once
 
-#include "host/console/game_catalog.hpp"
+#include "host/catalog/game_catalog.hpp"
 #include "host/emulators/retroarch_process.hpp"
 #include "host/emulators/retroarch_resolve.hpp"
 #include "host/emulators/save_profile.hpp"

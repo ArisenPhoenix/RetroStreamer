@@ -1,6 +1,6 @@
-#include "host/console/catalog_repair.hpp"
+#include "host/catalog/catalog_repair.hpp"
 
-#include "host/console/game_catalog_scanner.hpp"
+#include "host/catalog/game_catalog_scanner.hpp"
 
 #include <algorithm>
 #include <map>

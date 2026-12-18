@@ -2,7 +2,7 @@
 
 Host database headers live here.
 
-This directory owns persistence APIs for catalog metadata, active sessions,
+This directory owns persistence APIs for active sessions,
 Cadence session tracking, and user control mappings.
 
 Business logic that merely syncs or interprets persisted values should usually

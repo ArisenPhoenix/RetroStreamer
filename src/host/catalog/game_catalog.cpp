@@ -1,4 +1,4 @@
-#include "host/console/game_catalog.hpp"
+#include "host/catalog/game_catalog.hpp"
 
 #include <algorithm>
 #include <stdexcept>

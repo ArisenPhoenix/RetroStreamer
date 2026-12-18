@@ -1,4 +1,4 @@
-#include "host/db/game_meta_edit_log.hpp"
+#include "host/catalog/game_meta_edit_log.hpp"
 
 #include "common/platform/paths.hpp"
 

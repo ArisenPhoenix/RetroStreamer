@@ -1,8 +1,8 @@
 #pragma once
 
 #include "common/protocol.hpp"
-#include "host/console/game_catalog.hpp"
-#include "host/save_manager.hpp"
+#include "host/catalog/game_catalog.hpp"
+#include "host/catalog/save_manager.hpp"
 
 #include <cstdint>
 #include <filesystem>

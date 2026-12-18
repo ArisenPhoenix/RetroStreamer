@@ -327,8 +327,6 @@ set(ARCHSTREAMER_INSTALL_TARGETS
 
 if(ARCHSTREAMER_BUILD_HOST)
     set(ARCHSTREAMER_HOST_SOURCES
-        src/host/console/game_catalog.cpp
-        src/host/console/game_catalog_scanner.cpp
         src/host/console/launch_content.cpp
         src/host/host_app.cpp
         src/host/host_app_config.cpp
@@ -344,13 +342,7 @@ if(ARCHSTREAMER_BUILD_HOST)
         src/host/session/active_session_slot.cpp
         src/host/hardware/launch_environment.cpp
         src/host/hardware/local_controller_bridge.cpp
-        src/host/save_manager.cpp
         src/host/db/save_active_sessions.cpp
-        src/host/db/game_meta_store.cpp
-        src/host/db/game_meta_edit_log.cpp
-        src/host/console/catalog_ops.cpp
-        src/host/console/catalog_repair.cpp
-        src/host/user/user_credentials.cpp
         src/host/db/user_controls_db.cpp
         src/host/user/controls_db_sync.cpp
         src/host/pair_form_relay.cpp
@@ -583,12 +575,32 @@ if(ARCHSTREAMER_BUILD_HOST)
             archstreamer_input
     )
 
+    add_library(archstreamer_catalog
+        src/host/catalog/catalog_ops.cpp
+        src/host/catalog/catalog_repair.cpp
+        src/host/catalog/game_catalog.cpp
+        src/host/catalog/game_catalog_scanner.cpp
+        src/host/catalog/game_meta_edit_log.cpp
+        src/host/catalog/game_meta_store.cpp
+        src/host/catalog/save_manager.cpp
+        src/host/catalog/user_credentials.cpp
+    )
+    target_link_libraries(archstreamer_catalog
+        PUBLIC
+            archstreamer_contracts
+            archstreamer_emulators
+        PRIVATE
+            ${ARCHSTREAMER_CADENCE_LINK_TARGET}
+            ${ARCHSTREAMER_SQLITE_TARGET}
+    )
+
     add_library(archstreamer_host ${ARCHSTREAMER_HOST_SOURCES})
     target_compile_definitions(archstreamer_host PUBLIC ARCHSTREAMER_HAS_HOST=1)
     target_link_libraries(archstreamer_host
         PUBLIC
             archstreamer_core
             archstreamer_audio
+            archstreamer_catalog
             archstreamer_contracts
             archstreamer_emulator_ipc
             archstreamer_emulators
@@ -651,22 +663,22 @@ if(ARCHSTREAMER_BUILD_HOST)
     add_executable(game_catalog_probe
         src/tools/game_catalog_probe.cpp
     )
-    target_link_libraries(game_catalog_probe PRIVATE archstreamer_host)
+    target_link_libraries(game_catalog_probe PRIVATE archstreamer_catalog)
 
     add_executable(asset_probe
         src/tools/asset_probe.cpp
     )
-    target_link_libraries(asset_probe PRIVATE archstreamer_host)
+    target_link_libraries(asset_probe PRIVATE archstreamer_catalog)
 
     add_executable(steam_art_import
         src/tools/steam_art_import.cpp
     )
-    target_link_libraries(steam_art_import PRIVATE archstreamer_host)
+    target_link_libraries(steam_art_import PRIVATE archstreamer_catalog)
 
     add_executable(catalog_repair
         src/tools/catalog_repair_tool.cpp
     )
-    target_link_libraries(catalog_repair PRIVATE archstreamer_host)
+    target_link_libraries(catalog_repair PRIVATE archstreamer_catalog)
 
     if(NOT WIN32)
         add_executable(uinput_probe

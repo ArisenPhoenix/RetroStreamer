@@ -1,8 +1,8 @@
 #pragma once
 
-#include "host/console/catalog_ops.hpp"
-#include "host/db/game_meta_edit_log.hpp"
-#include "host/db/game_meta_store.hpp"
+#include "host/catalog/catalog_ops.hpp"
+#include "host/catalog/game_meta_edit_log.hpp"
+#include "host/catalog/game_meta_store.hpp"
 
 #include <cstddef>
 #include <string>

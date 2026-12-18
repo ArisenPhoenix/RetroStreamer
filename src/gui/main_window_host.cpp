@@ -48,7 +48,7 @@
 #ifdef ARCHSTREAMER_HAS_HOST
 #include "gui_host_runner.hpp"
 #include "host/emulators/emulator_orphan_reaper.hpp"
-#include "host/console/game_catalog_scanner.hpp"
+#include "host/catalog/game_catalog_scanner.hpp"
 #include "host/gpu/gpu_select.hpp"
 #include "host/host_app_config.hpp"
 #include "host/contracts/media.hpp"

@@ -1,6 +1,6 @@
 # src/host/user
 
-User identity implementation lives here.
+User-facing sync helpers live here.
 
-This directory implements user credential behavior and user-facing sync helpers.
-Database store implementations belong under `src/host/db/`.
+Database store implementations belong under `src/host/db/`, and credentials under
+`src/host/catalog/`.

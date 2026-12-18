@@ -3,7 +3,7 @@
 #include "common/protocol.hpp"
 #include "host/db/cadence_resource_lease.hpp"
 #include "host/db/cadence_session_tracker.hpp"
-#include "host/console/game_catalog.hpp"
+#include "host/catalog/game_catalog.hpp"
 #include "host/host_app_config.hpp"
 #include "host/host_launch_planner.hpp"
 #include "host/video/media_server.hpp"

@@ -49,14 +49,15 @@ boundaries:
 - [host/gpu](include/host/gpu/ARCHITECTURE.md): GPU enumeration and the session GPU choice.
 - [host/client](include/host/client/ARCHITECTURE.md): host-side stream policy.
 - [host/emulators](include/host/emulators/ARCHITECTURE.md): emulator backends, config, processes, and save profiles.
-- [host/console](include/host/console/ARCHITECTURE.md): game catalog and launch content.
+- [host/catalog](include/host/catalog/ARCHITECTURE.md): game catalog, metadata, saves, and user credentials.
+- [host/console](include/host/console/ARCHITECTURE.md): launch content resolution.
 - [host/db](include/host/db/ARCHITECTURE.md): persistence APIs.
 - [host/video](include/host/video/ARCHITECTURE.md): present surfaces and outbound video.
 - [host/audio](include/host/audio/ARCHITECTURE.md): streaming audio taps.
 - [host/hardware](include/host/hardware/ARCHITECTURE.md): leftover physical adapters (launch-env, local pads).
 - [host/lobby](include/host/lobby/ARCHITECTURE.md): pre-session lobby and join admission.
 - [host/session](include/host/session/ARCHITECTURE.md): active session lifecycle.
-- [host/user](include/host/user/ARCHITECTURE.md): user identity and user-facing sync.
+- [host/user](include/host/user/ARCHITECTURE.md): user-facing sync.
 - [host/input](include/host/input/ARCHITECTURE.md): emulator-visible peripherals.
 
 ## Channel Model

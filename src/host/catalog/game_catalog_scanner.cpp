@@ -1,9 +1,9 @@
-#include "host/console/game_catalog_scanner.hpp"
+#include "host/catalog/game_catalog_scanner.hpp"
 
 #include "common/game_identity.hpp"
 #include "common/m3m_playlist.hpp"
 #include "common/sha256.hpp"
-#include "host/db/game_meta_store.hpp"
+#include "host/catalog/game_meta_store.hpp"
 #include "host/emulators/nds/melonds_backend.hpp"
 #include "host/emulators/standalone_emulator.hpp"
 

@@ -1,8 +1,6 @@
 # include/host/user
 
-User identity headers live here.
+User-facing sync headers live here.
 
-This directory is for user credentials, user-facing sync behavior, and helpers
-that operate on user identity.
-
-Database storage itself belongs under `include/host/db/`.
+Database storage itself belongs under `include/host/db/`, and credentials under
+`include/host/catalog/`.

@@ -36,10 +36,8 @@ RULES = [
     (r"host/audio/", "audio"),
     (r"host/video/", "video"),
     (r"host/input/", "input"),
-    (r"host/console/launch_content", "host"),
-    (r"host/console/(game_catalog|catalog_|game_config)", "catalog"),
-    (r"host/(db/game_meta|save_manager|user/user_credentials)", "catalog"),
     (r"host/emulators/", "emulators"),
+    (r"host/catalog/", "catalog"),
     (r"host/", "host"),
 ]
 

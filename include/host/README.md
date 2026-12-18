@@ -8,7 +8,8 @@ directory:
 
 - `contracts/`: shared language between video, audio, peripherals, and emulators.
 - `client/`: host-side view of connected clients and stream policy.
-- `console/`: game catalog and launch content.
+- `catalog/`: game catalog, game metadata, saves, and user credentials.
+- `console/`: launch content resolution.
 - `emulators/`: emulator backends, config, and save profiles.
 - `db/`: persistence stores and database-backed state.
 - `video/`: present surfaces and outbound video.
@@ -17,5 +18,5 @@ directory:
 - `lobby/`: pre-session lobby and session hub coordination.
 - `platform/`: narrow platform abstraction headers that do not fit elsewhere.
 - `session/`: active session lifecycle, launch plans, and runtime state.
-- `user/`: user identity and user-facing sync helpers.
+- `user/`: user-facing sync helpers.
 - `input/`: virtual peripherals and input routing.

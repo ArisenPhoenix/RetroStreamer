@@ -1,11 +1,11 @@
-#include "host/console/catalog_ops.hpp"
+#include "host/catalog/catalog_ops.hpp"
 
 #include "common/dlc_paths.hpp"
 #include "common/game_identity.hpp"
 #include "common/sha256.hpp"
-#include "host/console/game_catalog_scanner.hpp"
-#include "host/db/game_meta_edit_log.hpp"
-#include "host/save_manager.hpp"
+#include "host/catalog/game_catalog_scanner.hpp"
+#include "host/catalog/game_meta_edit_log.hpp"
+#include "host/catalog/save_manager.hpp"
 
 #include <algorithm>
 #include <cctype>

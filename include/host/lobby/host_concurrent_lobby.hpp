@@ -1,6 +1,6 @@
 #pragma once
 
-#include "host/console/game_catalog.hpp"
+#include "host/catalog/game_catalog.hpp"
 #include "host/host_app_config.hpp"
 #include "host/audio/streaming_audio_sink.hpp"
 #include "client/controller_manager.hpp"

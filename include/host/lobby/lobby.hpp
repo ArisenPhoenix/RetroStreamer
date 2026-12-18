@@ -1,7 +1,7 @@
 #pragma once
 
 #include "client/controller_manager.hpp"
-#include "host/console/game_catalog.hpp"
+#include "host/catalog/game_catalog.hpp"
 #include "host/host_app_config.hpp"
 #include "host/lobby/host_session_hub.hpp"
 #include "host/input/input_router_demux.hpp"

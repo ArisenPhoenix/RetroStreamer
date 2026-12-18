@@ -1,4 +1,4 @@
-#include "host/user/user_credentials.hpp"
+#include "host/catalog/user_credentials.hpp"
 
 #include "archstreamer/runtime_cadence/cadence.hpp"
 #include "common/serialization.hpp"

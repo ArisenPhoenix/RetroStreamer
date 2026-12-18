@@ -5,12 +5,12 @@
 #include "common/catalog_paths.hpp"
 #include "common/serialization.hpp"
 #include "host/user/controls_db_sync.hpp"
-#include "host/db/game_meta_store.hpp"
+#include "host/catalog/game_meta_store.hpp"
 #include "host/host_app_config.hpp"
 #include "host/host_launch_planner.hpp"
 #include "host/pair_form_relay.hpp"
 #include "host/session/lobby.hpp"
-#include "host/user/user_credentials.hpp"
+#include "host/catalog/user_credentials.hpp"
 #include "host/input/virtual_gamepad.hpp"
 
 #include <algorithm>

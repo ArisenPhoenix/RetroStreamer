@@ -1,7 +1,7 @@
 #pragma once
 
 #include "host/contracts/client_info.hpp"
-#include "host/save_manager.hpp"
+#include "host/catalog/save_manager.hpp"
 
 #include <cstdint>
 #include <filesystem>

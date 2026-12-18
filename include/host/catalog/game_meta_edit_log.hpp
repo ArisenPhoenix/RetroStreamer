@@ -1,6 +1,6 @@
 #pragma once
 
-#include "host/db/game_meta_store.hpp"
+#include "host/catalog/game_meta_store.hpp"
 
 #include <cstdint>
 #include <filesystem>

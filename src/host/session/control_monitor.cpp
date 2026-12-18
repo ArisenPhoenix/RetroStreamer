@@ -12,7 +12,7 @@
 #include "host/emulator_ipc/retroarch_netcmd.hpp"
 #include "host/db/save_active_sessions.hpp"
 #include "host/client/stream_adaptation.hpp"
-#include "host/user/user_credentials.hpp"
+#include "host/catalog/user_credentials.hpp"
 
 #include <algorithm>
 #include <iostream>

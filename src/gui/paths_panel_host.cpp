@@ -2,7 +2,7 @@
 
 #include "common/catalog_paths.hpp"
 #include "common/platform/paths.hpp"
-#include "host/console/game_catalog_scanner.hpp"
+#include "host/catalog/game_catalog_scanner.hpp"
 #include "host/emulators/libretro_core_registry.hpp"
 #include "host/emulators/save_profile.hpp"
 

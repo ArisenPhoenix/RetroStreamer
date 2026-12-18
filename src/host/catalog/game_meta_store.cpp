@@ -1,10 +1,10 @@
-#include "host/db/game_meta_store.hpp"
+#include "host/catalog/game_meta_store.hpp"
 
 #include "common/game_identity.hpp"
 #include "common/platform/paths.hpp"
 #include "common/serialization.hpp"
 #include "common/sha256.hpp"
-#include "host/console/game_catalog_scanner.hpp"
+#include "host/catalog/game_catalog_scanner.hpp"
 #include "host/emulators/switch_save_share.hpp"
 
 #include <nlohmann/json.hpp>

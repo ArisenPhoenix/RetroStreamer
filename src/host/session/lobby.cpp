@@ -6,11 +6,11 @@
 #include "common/game_identity.hpp"
 #include "host/client/client_stream_policy.hpp"
 #include "host/user/controls_db_sync.hpp"
-#include "host/db/game_meta_store.hpp"
+#include "host/catalog/game_meta_store.hpp"
 #include "host/pair_form_relay.hpp"
 #include "host/db/save_active_sessions.hpp"
-#include "host/save_manager.hpp"
-#include "host/user/user_credentials.hpp"
+#include "host/catalog/save_manager.hpp"
+#include "host/catalog/user_credentials.hpp"
 
 #include <algorithm>
 #include <chrono>

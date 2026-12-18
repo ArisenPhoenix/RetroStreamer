@@ -587,8 +587,7 @@ bool SessionVideoController::recover_stalled_video_if_needed(
             continue;
         }
         endpoint.video_uri = *video_uri;
-        other.media.endpoint = endpoint;
-        send_media_endpoint_to_client(plan_, other.info.client_id, endpoint);
+        send_video_endpoint(other, endpoint);
         std::cerr
             << "Stall recovery retargeted video for " << session_client_label(other)
             << " -> " << *video_uri << '\n';
@@ -831,8 +830,7 @@ bool SessionVideoController::finish_trunk_replace(
         commit_trunk(fanout);
         auto endpoint = client.media.endpoint.value_or(MediaEndpoint{});
         endpoint.video_uri = video_uri;
-        client.media.endpoint = endpoint;
-        send_media_endpoint_to_client(plan_, client.info.client_id, endpoint);
+        send_video_endpoint(client, endpoint);
         std::cerr
             << "Trunk replace promoted warm encode for " << session_client_label(client)
             << " after " << elapsed.count() << "ms"
@@ -851,7 +849,7 @@ bool SessionVideoController::finish_trunk_replace(
     }
     commit_trunk(fanout);
     if (client.media.endpoint.has_value()) {
-        send_media_endpoint_to_client(plan_, client.info.client_id, *client.media.endpoint);
+        send_video_endpoint(client, *client.media.endpoint);
     }
     std::cerr
         << "Trunk replace committed via branch layout for " << session_client_label(client)
@@ -918,6 +916,19 @@ void SessionVideoController::release_player(SessionClientConnection& client) {
 void SessionVideoController::set_emulator_paused(bool paused) {
     emulator_paused_ = paused;
     reset_stall_tracking();
+}
+
+void SessionVideoController::send_video_endpoint(
+    SessionClientConnection& client,
+    const MediaEndpoint& endpoint) {
+    client.media.endpoint = endpoint;
+    try {
+        client.lifecycle.stream.send_packet(serialize_packet(endpoint));
+    } catch (const std::exception& error) {
+        std::cerr
+            << "Failed to send video address to " << session_client_label(client)
+            << ": " << error.what() << '\n';
+    }
 }
 
 void SessionVideoController::commit_trunk(const StreamFanoutPlan& fanout) {

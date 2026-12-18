@@ -1,10 +1,11 @@
 // How a running session changes its shared encode: planning who receives which
-// stream, and handing a client over to a replacement encode.
+// stream, handing a client over to a replacement encode, and losing a client.
 #include "common/serialization.hpp"
 #include "host/client/stream_adaptation.hpp"
 #include "host/session/session_video_controller.hpp"
 
 #include <chrono>
+#include <csignal>
 #include <iostream>
 #include <optional>
 #include <stdexcept>
@@ -116,6 +117,33 @@ void test_refused_handover(const std::string& uri) {
     require(!test.client().video_cutover.pending_video_uri, "nothing is pending afterwards");
 }
 
+/** The client vanishes just before the host sends it the new address. */
+void test_client_gone_during_handover() {
+    Handover test;
+    test.remote = TcpStream{};
+    test.video->handle_video_ready(test.client(), MediaVideoReady{kStagingUri});
+    require(test.plan.stream.video_size == MediaStreamSize::P1080, "the session carries on");
+}
+
+void test_lost_connections() {
+    // Closing with unread data resets the connection instead of ending it cleanly.
+    Handover reset;
+    reset.client().lifecycle.stream.send_packet(serialize_packet(MediaVideoPending{kStagingUri}));
+    reset.remote = TcpStream{};
+    require(reset.client().lifecycle.stream.readable(), "a reset is noticed");
+    require(!receive_session_packet(reset.client()), "a reset reads as disconnected");
+
+    Handover garbled;
+    garbled.remote.send_packet(ByteBuffer(64, 0x5a));
+    require(!receive_session_packet(garbled.client()), "garbage reads as disconnected");
+    require(!garbled.client().lifecycle.stream.open(), "and the connection is closed");
+
+    Handover healthy;
+    healthy.remote.send_packet(serialize_packet(MediaVideoReady{kStagingUri}));
+    const auto payload = receive_session_packet(healthy.client());
+    require(payload && std::holds_alternative<MediaVideoReady>(*payload), "a real packet still arrives");
+}
+
 /** Sample streams added between two trunk clients must not lose the second one. */
 void test_trunk_members_survive_samples() {
     const auto trunk = video_encode_settings(MediaStreamSize::P1080, MediaQualityTier::High);
@@ -135,9 +163,12 @@ void test_trunk_members_survive_samples() {
 } // namespace
 
 int main() {
+    std::signal(SIGPIPE, SIG_IGN); // as host_runner does
     try {
         test_trunk_members_survive_samples();
         test_confirmed_handover();
+        test_client_gone_during_handover();
+        test_lost_connections();
         test_refused_handover("");
         test_refused_handover("rtp://127.0.0.1:5104/an-encode-that-was-already-replaced");
     } catch (const std::exception& error) {

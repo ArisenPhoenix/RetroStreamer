@@ -169,6 +169,12 @@ std::string session_client_label(const SessionClientConnection& client);
 std::uint64_t make_udp_session_token();
 SessionClientConnection make_session_client(ClientId client_id, ClientHello hello, TcpStream stream);
 PacketPayload receive_control_payload(TcpStream& stream);
+/**
+ * Next packet from a client in a running session. A connection that closed,
+ * reset or sent something unreadable is closed and gives nullopt; it never
+ * throws, because one client's connection must not end everyone's session.
+ */
+std::optional<PacketPayload> receive_session_packet(SessionClientConnection& client);
 std::optional<GameInfo> game_info_for(const GameList& list, const GameId& game_id);
 GameList catalog_delta_for_request(const GameList& full_list, const GameListRequest& request);
 RetroArchPort assigned_player_count(const SeatAssignment& seats);

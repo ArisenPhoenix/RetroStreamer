@@ -67,6 +67,8 @@ private:
         const std::string& video_uri,
         std::chrono::milliseconds elapsed);
 
+    /** A client that cannot be reached is left for the control monitor to drop. */
+    void send_video_endpoint(SessionClientConnection& client, const MediaEndpoint& endpoint);
     void commit_trunk(const StreamFanoutPlan& fanout);
     /** Restarts every connected client's grace period after a stream rebuild. */
     void note_video_rebuilt();

@@ -206,15 +206,14 @@ SessionControlMonitor::ClientState SessionControlMonitor::receive_packets(
     std::optional<std::string>& end_reason) {
     auto& client = plan_.clients[index];
     while (client.lifecycle.stream.readable()) {
-        const auto packet = client.lifecycle.stream.receive_packet();
-        if (!packet.has_value()) {
+        const auto payload = receive_session_packet(client);
+        if (!payload.has_value()) {
             return drop_client(index, "disconnected");
         }
-        const auto payload = deserialize_packet(*packet);
-        if (const auto* leave = std::get_if<ClientSessionLeave>(&payload); leave != nullptr) {
+        if (const auto* leave = std::get_if<ClientSessionLeave>(&*payload); leave != nullptr) {
             return handle_leave(index, *leave, end_reason);
         }
-        handle_packet(client, payload);
+        handle_packet(client, *payload);
     }
     return ClientState::Connected;
 }

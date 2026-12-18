@@ -68,6 +68,20 @@ PacketPayload receive_control_payload(TcpStream& stream) {
     return deserialize_packet(*packet);
 }
 
+std::optional<PacketPayload> receive_session_packet(SessionClientConnection& client) {
+    try {
+        if (const auto packet = client.lifecycle.stream.receive_packet()) {
+            return deserialize_packet(*packet);
+        }
+    } catch (const std::exception& error) {
+        std::cerr
+            << "Lost connection to " << session_client_label(client) << ": "
+            << error.what() << '\n';
+    }
+    client.lifecycle.stream = TcpStream{};
+    return std::nullopt;
+}
+
 std::optional<GameInfo> game_info_for(const GameList& list, const GameId& game_id) {
     for (const auto& game : list.games) {
         if (game.id == game_id) {

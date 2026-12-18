@@ -146,7 +146,7 @@ ProcessEnvironment capture_launch_environment(const PresentTarget& present) {
             }
         }
         if (present.uses_virtualgl()) {
-            env.merge_pairs(virtual_gl_environment());
+            env.merge_pairs(virtual_gl_environment(present.vgl_device));
         }
     }
     return env;

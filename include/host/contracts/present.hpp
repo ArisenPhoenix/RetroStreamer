@@ -31,6 +31,9 @@ struct PresentTarget {
     std::string pipewire_path;
     std::string pipewire_target_object;
     std::string xtest_display;
+    // VirtualGL 3D device for the resolved GPU. Empty = VirtualGL's first EGL device,
+    // which need not be the GPU the session resolved to.
+    std::string vgl_device;
 
     [[nodiscard]] bool captures() const {
         return backend != VirtualDisplayBackend::None;

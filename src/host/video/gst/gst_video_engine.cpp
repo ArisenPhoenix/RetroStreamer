@@ -276,7 +276,8 @@ private:
                 command.graph.source.target_object.empty()) {
                 return make_event(GstVideoEventKind::Failed, "pipewire source path is empty");
             }
-            const auto options = gst_video_probe_h264(command.graph.nvenc_cuda_device_id);
+            const auto options = gst_video_h264_options(
+                command.graph.encoder, command.graph.nvenc_cuda_device_id);
             auto selectors = gst_video_source_selectors(command.graph.source);
             if (selectors.empty()) {
                 selectors.emplace_back("display-name", command.graph.source.value);

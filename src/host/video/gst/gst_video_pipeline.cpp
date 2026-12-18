@@ -105,7 +105,7 @@ void append_h264_branch(
     desc
         << "videorate drop-only=true ! video/x-raw,framerate="
         << framerate << "/1 ! ";
-    if (options.use_nvenc) {
+    if (options.encoder == GstVideoEncoder::Nvenc) {
         if (options.managed_nvenc_device_select) {
             desc
                 << "nvautogpuh264enc cuda-device-id=" << options.nvenc_cuda_device_id
@@ -123,6 +123,13 @@ void append_h264_branch(
                 << " gop-size=" << key_int_max
                 << " ! video/x-h264,profile=baseline,stream-format=byte-stream";
         }
+    } else if (options.encoder == GstVideoEncoder::Vaapi) {
+        desc
+            << "vah264enc rate-control=cbr b-frames=0 ref-frames=1 target-usage="
+            << (settings.nvenc_high_quality ? 4 : 7)
+            << " bitrate=" << bitrate
+            << " key-int-max=" << key_int_max
+            << " ! video/x-h264,profile=constrained-baseline,stream-format=byte-stream";
     } else {
         desc
             << "x264enc tune=zerolatency speed-preset=ultrafast"
@@ -192,14 +199,38 @@ std::string gst_video_parse_quote(std::string_view value) {
     return quoted;
 }
 
-GstVideoH264Options gst_video_probe_h264(int nvenc_cuda_device_id) {
-    const bool legacy_nvenc = gst_video_element_available("nvh264enc");
+std::vector<GstVideoEncoder> gst_video_encoder_candidates(
+    int nvenc_cuda_device_id,
+    bool nvenc_available,
+    bool vaapi_available) {
+    std::vector<GstVideoEncoder> candidates;
+    if (nvenc_cuda_device_id >= 0) {
+        if (nvenc_available) {
+            candidates.push_back(GstVideoEncoder::Nvenc);
+        }
+    } else if (vaapi_available) {
+        candidates.push_back(GstVideoEncoder::Vaapi);
+    }
+    candidates.push_back(GstVideoEncoder::X264);
+    return candidates;
+}
+
+std::vector<GstVideoEncoder> gst_video_encoder_candidates(int nvenc_cuda_device_id) {
+    return gst_video_encoder_candidates(
+        nvenc_cuda_device_id,
+        gst_video_element_available("nvautogpuh264enc") ||
+            gst_video_element_available("nvh264enc"),
+        gst_video_element_available("vah264enc"));
+}
+
+GstVideoH264Options gst_video_h264_options(GstVideoEncoder encoder, int nvenc_cuda_device_id) {
     const bool managed_nvenc_device_select =
+        encoder == GstVideoEncoder::Nvenc &&
         nvenc_cuda_device_id >= 0 &&
         gst_video_element_available("nvautogpuh264enc") &&
         gst_video_element_has_property("nvautogpuh264enc", "cuda-device-id");
     return GstVideoH264Options{
-        managed_nvenc_device_select || legacy_nvenc,
+        encoder,
         managed_nvenc_device_select,
         nvenc_cuda_device_id,
     };
@@ -298,6 +329,7 @@ std::string gst_video_encode_graph(const GstVideoGraph& graph) {
         << graph.source.value
         << graph.source.target_object.size() << '\n'
         << graph.source.target_object
+        << gst_video_encoder_name(graph.encoder) << '\n'
         << graph.nvenc_cuda_device_id << '\n'
         << graph.branches.size() << '\n';
     for (const auto& branch : graph.branches) {
@@ -346,8 +378,13 @@ bool gst_video_decode_graph(std::string_view text, GstVideoGraph& graph) {
         !read_payload(parsed.source.target_object)) {
         return false;
     }
+    std::string encoder_line;
     std::string cuda_line;
     std::string branch_count_line;
+    if (!read_line(encoder_line) ||
+        !gst_video_encoder_from_name(encoder_line, parsed.encoder)) {
+        return false;
+    }
     if (!read_line(cuda_line) || !read_line(branch_count_line)) {
         return false;
     }
@@ -402,6 +439,7 @@ std::string gst_video_graph_summary(const GstVideoGraph& graph) {
     std::ostringstream out;
     out << gst_video_source_kind_name(graph.source.kind)
         << " " << graph.source.value
+        << " encoder=" << gst_video_encoder_name(graph.encoder)
         << " cuda=" << graph.nvenc_cuda_device_id
         << " branches=" << graph.branches.size();
     for (const auto& branch : graph.branches) {

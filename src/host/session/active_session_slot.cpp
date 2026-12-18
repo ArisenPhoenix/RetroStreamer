@@ -1230,6 +1230,10 @@ void ActiveSessionSlot::poll_while(
                 config_.slot_index,
                 local_view_uri_);
         }
+        if (media_server_ != nullptr && media_server_->recover_dead_video()) {
+            std::cout
+                << "session slot " << config_.slot_index << ": video encode recovered\n";
+        }
         if (const auto reason = poll_session_monitor_stop(); reason.has_value()) {
             session_end_reason = reason;
             break;

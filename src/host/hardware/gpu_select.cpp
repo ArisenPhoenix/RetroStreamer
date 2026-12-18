@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <sstream>
 
@@ -104,11 +106,116 @@ std::string gl_renderer_for_provider(const std::string& provider) {
     return read_command_output(fallback.c_str());
 }
 
-std::vector<std::pair<std::string, int>> vulkan_device_names() {
-    // vulkaninfo --summary lists deviceName lines in GPU order (index 0..N-1).
+std::string normalize_pci_sysfs_name(std::string bus) {
+    // nvidia-smi: 00000000:03:00.0  ->  0000:03:00.0
+    if (bus.size() >= 12 && bus[8] == ':') {
+        // Already domain:bus:slot.func with 8-digit domain; trim to 4.
+        while (bus.size() > 12 && bus[0] == '0' && bus[1] == '0' && bus[2] == '0' && bus[3] == '0') {
+            bus.erase(0, 4);
+            break;
+        }
+        if (bus.size() > 12 && bus.find(':') == 8) {
+            bus = bus.substr(4);
+        }
+    }
+    return bus;
+}
+
+/** "vendor:device" for a PCI bus as nvidia-smi or sysfs prints it, or empty. */
+std::string pci_ids_for_bus(const std::string& pci_bus) {
+    if (pci_bus.empty()) {
+        return {};
+    }
+    auto name = normalize_pci_sysfs_name(pci_bus);
+    const auto base = std::filesystem::path{"/sys/bus/pci/devices"} / name;
+    std::ifstream vendor_in(base / "vendor");
+    std::ifstream device_in(base / "device");
+    if (!vendor_in || !device_in) {
+        return {};
+    }
+    std::string vendor;
+    std::string device;
+    vendor_in >> vendor;
+    device_in >> device;
+    if (vendor.size() < 3 || device.size() < 3) {
+        return {};
+    }
+    // sysfs values are like 0x10de / 0x2504
+    if (vendor.rfind("0x", 0) == 0) {
+        vendor = vendor.substr(2);
+    }
+    if (device.rfind("0x", 0) == 0) {
+        device = device.substr(2);
+    }
+    return vendor + ":" + device;
+}
+
+/** /dev/dri/cardN for a PCI bus, or empty (no DRM driver bound, or not Linux). */
+std::string dri_card_for_bus(const std::string& pci_bus) {
+    if (pci_bus.empty()) {
+        return {};
+    }
+    const auto drm =
+        std::filesystem::path{"/sys/bus/pci/devices"} / normalize_pci_sysfs_name(pci_bus) / "drm";
+    std::error_code error;
+    for (const auto& entry : std::filesystem::directory_iterator(drm, error)) {
+        const auto name = entry.path().filename().string();
+        if (name.rfind("card", 0) == 0) {
+            return "/dev/dri/" + name;
+        }
+    }
+    return {};
+}
+
+struct VulkanDevice {
+    std::string name;
+    int index = -1;
+    // "0x1002" style, as printed by vulkaninfo and sysfs alike.
+    std::string vendor_id;
+    std::string device_id;
+};
+
+/** /dev/dri/cardN whose PCI ids match, or empty. */
+std::string dri_card_for_pci_ids(const std::string& vendor_id, const std::string& device_id) {
+    if (vendor_id.empty() || device_id.empty()) {
+        return {};
+    }
+    std::vector<std::string> matches;
+    std::error_code error;
+    for (const auto& entry : std::filesystem::directory_iterator("/sys/class/drm", error)) {
+        const auto name = entry.path().filename().string();
+        // Skip connectors (card1-DP-1) and render nodes.
+        if (name.rfind("card", 0) != 0 || name.find('-') != std::string::npos) {
+            continue;
+        }
+        std::string vendor;
+        std::string device;
+        std::ifstream(entry.path() / "device" / "vendor") >> vendor;
+        std::ifstream(entry.path() / "device" / "device") >> device;
+        if (to_lower(vendor) == to_lower(vendor_id) && to_lower(device) == to_lower(device_id)) {
+            matches.push_back("/dev/dri/" + name);
+        }
+    }
+    std::sort(matches.begin(), matches.end());
+    return matches.empty() ? std::string{} : matches.front();
+}
+
+std::vector<VulkanDevice> vulkan_device_names() {
+    // vulkaninfo --summary lists one block per GPU in order (index 0..N-1), with
+    // vendorID / deviceID printed before deviceName.
     const auto dump = read_command_output("timeout 5 vulkaninfo --summary 2>/dev/null");
-    std::vector<std::pair<std::string, int>> devices;
+    std::vector<VulkanDevice> devices;
     int index = 0;
+    std::string vendor_id;
+    std::string device_id;
+    const auto value_after_equals = [](const std::string& line) {
+        const auto eq = line.find('=');
+        const auto begin = eq == std::string::npos ? eq : line.find_first_not_of(" \t", eq + 1);
+        if (begin == std::string::npos) {
+            return std::string{};
+        }
+        return line.substr(begin, line.find_last_not_of(" \r") - begin + 1);
+    };
     std::string::size_type pos = 0;
     while (pos < dump.size()) {
         const auto line_end = dump.find('\n', pos);
@@ -116,6 +223,14 @@ std::vector<std::pair<std::string, int>> vulkan_device_names() {
             pos,
             line_end == std::string::npos ? std::string::npos : line_end - pos);
         pos = line_end == std::string::npos ? dump.size() : line_end + 1;
+        if (line.find("vendorID") != std::string::npos) {
+            vendor_id = value_after_equals(line);
+            continue;
+        }
+        if (line.find("deviceID") != std::string::npos) {
+            device_id = value_after_equals(line);
+            continue;
+        }
         const auto key = line.find("deviceName");
         if (key == std::string::npos) {
             continue;
@@ -132,17 +247,17 @@ std::vector<std::pair<std::string, int>> vulkan_device_names() {
             name.pop_back();
         }
         if (!name.empty()) {
-            devices.emplace_back(name, index++);
+            devices.push_back(VulkanDevice{name, index++, vendor_id, device_id});
         }
     }
     return devices;
 }
 
 int find_vulkan_index(
-    const std::vector<std::pair<std::string, int>>& vulkan_devices,
+    const std::vector<VulkanDevice>& vulkan_devices,
     const std::string& name) {
     const auto needle = to_lower(name);
-    for (const auto& [device_name, index] : vulkan_devices) {
+    for (const auto& [device_name, index, vendor_id, device_id] : vulkan_devices) {
         if (to_lower(device_name).find(needle) != std::string::npos ||
             needle.find(to_lower(device_name)) != std::string::npos) {
             return index;
@@ -153,7 +268,7 @@ int find_vulkan_index(
         if (needle.find(token) == std::string::npos) {
             continue;
         }
-        for (const auto& [device_name, index] : vulkan_devices) {
+        for (const auto& [device_name, index, vendor_id, device_id] : vulkan_devices) {
             if (to_lower(device_name).find(token) != std::string::npos) {
                 return index;
             }
@@ -249,6 +364,8 @@ std::vector<GpuDevice> list_render_gpus() {
         gpu.id = "nvidia:" + std::to_string(gpu.nvidia_index);
         gpu.name = name;
         gpu.pci_bus = bus;
+        gpu.pci_ids = pci_ids_for_bus(bus);
+        gpu.dri_card = dri_card_for_bus(bus);
         try {
             gpu.memory_mib = static_cast<std::uint64_t>(std::stoull(memory_text));
         } catch (const std::exception&) {
@@ -261,7 +378,7 @@ std::vector<GpuDevice> list_render_gpus() {
     }
 
     // Offer Mesa/AMD/Intel paths (including iGPUs) for every non-NVIDIA Vulkan device.
-    for (const auto& [device_name, index] : vulkan_devices) {
+    for (const auto& [device_name, index, vendor_id, device_id] : vulkan_devices) {
         const auto lower = to_lower(device_name);
         if (lower.find("nvidia") != std::string::npos ||
             lower.find("llvmpipe") != std::string::npos ||
@@ -281,6 +398,10 @@ std::vector<GpuDevice> list_render_gpus() {
         }
         gpu.name = device_name;
         gpu.vulkan_index = index;
+        gpu.dri_card = dri_card_for_pci_ids(vendor_id, device_id);
+        if (vendor_id.rfind("0x", 0) == 0 && device_id.rfind("0x", 0) == 0) {
+            gpu.pci_ids = vendor_id.substr(2) + ":" + device_id.substr(2);
+        }
         gpu.score = score_gpu(gpu);
         devices.push_back(std::move(gpu));
     }
@@ -420,8 +541,8 @@ int yuzu_vulkan_device_index(const GpuDevice& gpu) {
         int vendor_rank = 3; // 0=NVIDIA, 1=AMD, 2=Intel, 3=other
     };
     std::vector<Entry> entries;
-    for (const auto& [name, index] : vulkan_device_names()) {
-        (void)index;
+    for (const auto& device : vulkan_device_names()) {
+        const auto& name = device.name;
         Entry entry;
         entry.name = name;
         const auto lower = to_lower(name);
@@ -488,6 +609,8 @@ GpuTarget gpu_target_from(const GpuDevice& gpu) {
     target.name = gpu.name;
     target.pci_bus = gpu.pci_bus;
     target.prime_provider = gpu.prime_provider;
+    target.dri_card = gpu.dri_card;
+    target.pci_ids = gpu.pci_ids;
     target.vulkan_index = gpu.vulkan_index;
     target.nvidia_index = gpu.nvidia_index;
     target.yuzu_vulkan_index = yuzu_vulkan_device_index(gpu);

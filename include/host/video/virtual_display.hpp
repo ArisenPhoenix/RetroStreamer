@@ -104,9 +104,11 @@ VirtualDisplayBackend choose_virtual_display_backend(VirtualDisplayBackend reque
 std::unique_ptr<VirtualDisplay> make_virtual_display(VirtualDisplayBackend backend);
 
 [[nodiscard]] std::optional<std::string> find_vglrun();
-[[nodiscard]] std::string default_vgl_display();
+/** VGL_DISPLAY env override, else [vgl_device], else VirtualGL's first EGL device. */
+[[nodiscard]] std::string resolve_vgl_display(const std::string& vgl_device = {});
 [[nodiscard]] std::vector<std::string> virtual_gl_command_prefix();
-[[nodiscard]] std::vector<std::pair<std::string, std::string>> virtual_gl_environment();
+[[nodiscard]] std::vector<std::pair<std::string, std::string>> virtual_gl_environment(
+    const std::string& vgl_device = {});
 
 [[nodiscard]] std::optional<std::string> find_gamescope();
 // True unless ARCHSTREAMER_GAMESCOPE_WINDOW=1 and DISPLAY is set.
@@ -125,9 +127,5 @@ std::unique_ptr<VirtualDisplay> make_virtual_display(VirtualDisplayBackend backe
  */
 [[nodiscard]] std::string gamescope_xtest_display_for_slot(std::size_t slot_index);
 inline constexpr const char* kArchstreamerXTestDisplayEnv = "ARCHSTREAMER_XTEST_DISPLAY";
-
-// Map a sysfs-style PCI bus (0000:03:00.0 / 00000000:03:00.0) to "vendor:device" for
-// gamescope --prefer-vk-device (e.g. 10de:2504).
-[[nodiscard]] std::optional<std::string> pci_vendor_device_id(const std::string& pci_bus);
 
 } // namespace archstreamer

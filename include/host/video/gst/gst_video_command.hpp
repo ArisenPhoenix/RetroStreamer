@@ -72,8 +72,19 @@ struct GstVideoBranch {
     std::vector<GstVideoSink> sinks;
 };
 
+/**
+ * H.264 encoder the host chose. The worker builds exactly this one; it must not
+ * re-probe, or a session bound to the iGPU/CPU lands back on NVENC.
+ */
+enum class GstVideoEncoder {
+    Nvenc,
+    Vaapi,
+    X264,
+};
+
 struct GstVideoGraph {
     GstVideoSource source;
+    GstVideoEncoder encoder = GstVideoEncoder::X264;
     int nvenc_cuda_device_id = -1;
     std::vector<GstVideoBranch> branches;
 };
@@ -149,6 +160,9 @@ bool gst_video_command_verb_from_name(std::string_view name, GstVideoCommandVerb
 
 const char* gst_video_source_kind_name(GstVideoSourceKind kind);
 bool gst_video_source_kind_from_name(std::string_view name, GstVideoSourceKind& kind);
+
+const char* gst_video_encoder_name(GstVideoEncoder encoder);
+bool gst_video_encoder_from_name(std::string_view name, GstVideoEncoder& encoder);
 
 const char* gst_video_event_kind_name(GstVideoEventKind kind);
 bool gst_video_event_kind_from_name(std::string_view name, GstVideoEventKind& kind);

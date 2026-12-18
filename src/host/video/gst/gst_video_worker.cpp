@@ -18,6 +18,7 @@ namespace {
 using archstreamer::GstVideoCommand;
 using archstreamer::GstVideoCommandVerb;
 using archstreamer::GstVideoEncode;
+using archstreamer::GstVideoEncoder;
 using archstreamer::GstVideoEngine;
 using archstreamer::GstVideoEvent;
 using archstreamer::GstVideoEventKind;
@@ -61,6 +62,7 @@ int run_codec_self_test() {
     GstVideoGraph graph;
     graph.source.kind = GstVideoSourceKind::X11;
     graph.source.value = ":99";
+    graph.encoder = GstVideoEncoder::Vaapi;
     graph.nvenc_cuda_device_id = 1;
     graph.branches.push_back(archstreamer::GstVideoBranch{
         GstVideoEncode{3500, 30, 30, 1280, 720, 1, false},

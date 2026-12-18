@@ -17,6 +17,10 @@ struct GpuDevice {
     std::string pci_bus;
     // xrandr PRIME offload provider when proprietary NVIDIA GLX is needed (NVIDIA-G0…).
     std::string prime_provider;
+    // DRM node (/dev/dri/cardN); VirtualGL renders there. Empty when the driver has none.
+    std::string dri_card;
+    // PCI "vendor:device" (e.g. 1002:164e); gamescope composites there. Empty if unknown.
+    std::string pci_ids;
     int vulkan_index = -1;
     int nvidia_index = -1;
     std::uint64_t memory_mib = 0;

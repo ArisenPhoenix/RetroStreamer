@@ -88,6 +88,29 @@ bool gst_video_source_kind_from_name(std::string_view name, GstVideoSourceKind& 
     return false;
 }
 
+const char* gst_video_encoder_name(GstVideoEncoder encoder) {
+    switch (encoder) {
+    case GstVideoEncoder::Nvenc:
+        return "nvenc";
+    case GstVideoEncoder::Vaapi:
+        return "vaapi";
+    case GstVideoEncoder::X264:
+        return "x264";
+    }
+    return "unknown";
+}
+
+bool gst_video_encoder_from_name(std::string_view name, GstVideoEncoder& encoder) {
+    for (const auto candidate :
+         {GstVideoEncoder::Nvenc, GstVideoEncoder::Vaapi, GstVideoEncoder::X264}) {
+        if (name == gst_video_encoder_name(candidate)) {
+            encoder = candidate;
+            return true;
+        }
+    }
+    return false;
+}
+
 const char* gst_video_event_kind_name(GstVideoEventKind kind) {
     for (const auto& entry : kEvents) {
         if (entry.kind == kind) {

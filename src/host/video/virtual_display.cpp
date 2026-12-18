@@ -41,21 +41,6 @@ std::filesystem::path archstreamer_user_data_root() {
     return std::filesystem::path{home != nullptr ? home : ""} / ".local" / "share" / "archstreamer";
 }
 
-std::string normalize_pci_sysfs_name(std::string bus) {
-    // nvidia-smi: 00000000:03:00.0  ->  0000:03:00.0
-    if (bus.size() >= 12 && bus[8] == ':') {
-        // Already domain:bus:slot.func with 8-digit domain; trim to 4.
-        while (bus.size() > 12 && bus[0] == '0' && bus[1] == '0' && bus[2] == '0' && bus[3] == '0') {
-            bus.erase(0, 4);
-            break;
-        }
-        if (bus.size() > 12 && bus.find(':') == 8) {
-            bus = bus.substr(4);
-        }
-    }
-    return bus;
-}
-
 } // namespace
 
 VirtualDisplay::~VirtualDisplay() = default;
@@ -125,11 +110,11 @@ std::optional<std::string> find_vglrun() {
     return std::nullopt;
 }
 
-std::string default_vgl_display() {
+std::string resolve_vgl_display(const std::string& vgl_device) {
     if (const char* env = std::getenv("VGL_DISPLAY"); env != nullptr && *env != '\0') {
         return env;
     }
-    return "egl";
+    return vgl_device.empty() ? "egl" : vgl_device;
 }
 
 std::vector<std::string> virtual_gl_command_prefix() {
@@ -140,9 +125,10 @@ std::vector<std::string> virtual_gl_command_prefix() {
     return {*vglrun, "-sp", "+sync"};
 }
 
-std::vector<std::pair<std::string, std::string>> virtual_gl_environment() {
+std::vector<std::pair<std::string, std::string>> virtual_gl_environment(
+    const std::string& vgl_device) {
     return {
-        {"VGL_DISPLAY", default_vgl_display()},
+        {"VGL_DISPLAY", resolve_vgl_display(vgl_device)},
         {"VGL_SPOIL", "0"},
         {"VGL_SYNC", "1"},
         {"VGL_COMPRESS", "proxy"},
@@ -376,34 +362,6 @@ std::vector<std::pair<std::string, std::string>> gamescope_launch_environment() 
         environment.emplace_back("XDG_DATA_DIRS", std::move(xdg));
     }
     return environment;
-}
-
-std::optional<std::string> pci_vendor_device_id(const std::string& pci_bus) {
-    if (pci_bus.empty()) {
-        return std::nullopt;
-    }
-    auto name = normalize_pci_sysfs_name(pci_bus);
-    const auto base = std::filesystem::path{"/sys/bus/pci/devices"} / name;
-    std::ifstream vendor_in(base / "vendor");
-    std::ifstream device_in(base / "device");
-    if (!vendor_in || !device_in) {
-        return std::nullopt;
-    }
-    std::string vendor;
-    std::string device;
-    vendor_in >> vendor;
-    device_in >> device;
-    if (vendor.size() < 3 || device.size() < 3) {
-        return std::nullopt;
-    }
-    // sysfs values are like 0x10de / 0x2504
-    if (vendor.rfind("0x", 0) == 0) {
-        vendor = vendor.substr(2);
-    }
-    if (device.rfind("0x", 0) == 0) {
-        device = device.substr(2);
-    }
-    return vendor + ":" + device;
 }
 
 VirtualDisplayBackend choose_virtual_display_backend(VirtualDisplayBackend requested) {

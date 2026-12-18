@@ -11,7 +11,7 @@
 namespace archstreamer {
 
 struct GstVideoH264Options {
-    bool use_nvenc = false;
+    GstVideoEncoder encoder = GstVideoEncoder::X264;
     bool managed_nvenc_device_select = false;
     int nvenc_cuda_device_id = -1;
 };
@@ -23,7 +23,18 @@ bool gst_video_element_has_property(const char* element, const char* property);
 /** gst_parse_launch quoting: double quotes only. */
 std::string gst_video_parse_quote(std::string_view value);
 
-GstVideoH264Options gst_video_probe_h264(int nvenc_cuda_device_id);
+/**
+ * Encoders to try, best first; always ends with x264. NVENC is offered only when
+ * the session is bound to an NVIDIA GPU (nvenc_cuda_device_id >= 0). Any other
+ * choice (iGPU / "CPU") means the NVIDIA cards are off limits, fallback included.
+ */
+std::vector<GstVideoEncoder> gst_video_encoder_candidates(
+    int nvenc_cuda_device_id,
+    bool nvenc_available,
+    bool vaapi_available);
+std::vector<GstVideoEncoder> gst_video_encoder_candidates(int nvenc_cuda_device_id);
+
+GstVideoH264Options gst_video_h264_options(GstVideoEncoder encoder, int nvenc_cuda_device_id);
 
 std::vector<std::pair<std::string, std::string>> gst_video_source_selectors(
     const GstVideoSource& source);

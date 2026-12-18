@@ -9,6 +9,7 @@
 #include "host/video/virtual_display.hpp"
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -58,6 +59,8 @@ public:
         const VideoEncodeSettings& trunk,
         const std::vector<std::pair<ClientId, VideoEncodeSettings>>& per_client);
     bool consume_last_layout_rebuilt();
+    /** Restart the shared encode on the fallback encoder if it died. True when restarted. */
+    bool recover_dead_pipeline();
 
     // Legacy dual-stream API — warm probe for trunk replace; commit uses shared restart.
     std::optional<std::string> begin_tier_cutover(
@@ -74,6 +77,8 @@ public:
 private:
     static constexpr std::uint16_t StagingPortOffset = 128;
     static constexpr std::uint16_t AlternateStagingPortOffset = 129;
+    static constexpr std::chrono::seconds RecoveryInterval{5};
+    static constexpr int MaxFailedRecoveries = 3;
 
     struct Destination {
         ClientId client_id = 0;
@@ -113,8 +118,12 @@ private:
     SourceKind source_kind_ = SourceKind::X11;
     std::string display_;
     GamescopePipeWireTarget pipewire_target_;
-    // nvidia-smi index for nvenc via CUDA_VISIBLE_DEVICES; -1 = leave unset.
+    // nvidia-smi index for nvenc; -1 = session is not on an NVIDIA GPU, never use nvenc.
     int nvenc_cuda_device_id_ = -1;
+    // Position in the encoder candidate list; advances when an encoder fails.
+    std::size_t encoder_index_ = 0;
+    int failed_recoveries_ = 0;
+    std::chrono::steady_clock::time_point next_recovery_{};
     std::vector<Destination> destinations_;
     std::unique_ptr<SharedVideoPipelineRunner> shared_pipeline_;
     std::vector<SampleEncode> sample_encodes_;
@@ -145,6 +154,7 @@ public:
         const VideoEncodeSettings& trunk,
         const std::vector<std::pair<ClientId, VideoEncodeSettings>>& per_client) override;
     bool consume_video_layout_rebuilt() override;
+    bool recover_dead_video() override;
     bool restart_shared_audio() override;
     std::optional<std::string> begin_video_tier_cutover(
         ClientId client_id,

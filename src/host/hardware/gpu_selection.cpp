@@ -1,7 +1,6 @@
 #include "host/hardware/gpu_selection.hpp"
 
 #include "host/hardware/gpu_select.hpp"
-#include "host/video/virtual_display.hpp"
 
 #include <iostream>
 #include <string>
@@ -143,9 +142,7 @@ SessionGpuSelection resolve_session_gpu_selection(
             std::cout << " prime=" << selection.resolved_gpu->prime_provider;
         }
         std::cout << '\n';
-        if (const auto vd = pci_vendor_device_id(selection.resolved_gpu->pci_bus); vd.has_value()) {
-            selection.gamescope_vk_device = *vd;
-        }
+        selection.gamescope_vk_device = selection.resolved_gpu->pci_ids;
         if (detailed_logging &&
             selection.resolved_gpu->prime_provider.empty() &&
             selection.resolved_gpu->nvidia_index >= 0) {
@@ -173,8 +170,12 @@ SessionGpuSelection resolve_session_gpu_selection(
         }
         std::cout << '\n';
     }
-    if (selection.gamescope_vk_device.empty()) {
-        selection.gamescope_vk_device = "10de:2504";
+    // No guess when nothing matched: naming a card this machine may not have, or that
+    // the user did not pick, is worse than each tool's own default.
+    if (!selection.resolved_gpu.has_value()) {
+        std::cerr
+            << "Warning: no GPU matches " << startup_quote(render_request)
+            << "; leaving the render device to VirtualGL/gamescope defaults\n";
     }
     return selection;
 }
@@ -184,6 +185,7 @@ void apply_session_gpu_to_launch_request(
     const SessionGpuSelection& selection) {
     if (selection.resolved_gpu.has_value()) {
         request.gpu_env.merge_pairs(render_gpu_environment(*selection.resolved_gpu));
+        request.plug.present.vgl_device = selection.resolved_gpu->dri_card;
     }
 }
 

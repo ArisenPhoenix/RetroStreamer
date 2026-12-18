@@ -2,6 +2,7 @@
 #include "common/platform/paths.hpp"
 #include "common/platform/process_utils.hpp"
 #include "host/hardware/gpu_select.hpp"
+#include "host/video/gst/gst_video_command.hpp"
 #include "host/video/gstreamer_media_server.hpp"
 #include "host/video/rtp_frame_pace_debug.hpp"
 #if defined(ARCHSTREAMER_HAS_GST_LIBS)
@@ -12,6 +13,7 @@
 
 #include <array>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cctype>
 #include <cstdio>
@@ -244,7 +246,7 @@ void apply_nvenc_environment_to_process(
 }
 
 struct H264BranchOptions {
-    bool use_nvenc = false;
+    GstVideoEncoder encoder = GstVideoEncoder::X264;
     bool managed_nvenc_device_select = false;
     int nvenc_cuda_device_id = -1;
 };
@@ -288,7 +290,7 @@ void append_h264_branch_args(
         "video/x-raw,framerate=" + std::to_string(framerate) + "/1",
         "!",
     });
-    if (options.use_nvenc) {
+    if (options.encoder == GstVideoEncoder::Nvenc) {
         args.insert(args.end(), {
             "nvh264enc",
             "zerolatency=true",
@@ -299,6 +301,18 @@ void append_h264_branch_args(
             "gop-size=" + std::to_string(key_int_max),
             "!",
             "video/x-h264,profile=baseline,stream-format=byte-stream",
+        });
+    } else if (options.encoder == GstVideoEncoder::Vaapi) {
+        args.insert(args.end(), {
+            "vah264enc",
+            "rate-control=cbr",
+            "b-frames=0",
+            "ref-frames=1",
+            std::string("target-usage=") + (settings.nvenc_high_quality ? "4" : "7"),
+            "bitrate=" + std::to_string(bitrate),
+            "key-int-max=" + std::to_string(key_int_max),
+            "!",
+            "video/x-h264,profile=constrained-baseline,stream-format=byte-stream",
         });
     } else {
         args.insert(args.end(), {
@@ -361,7 +375,7 @@ void append_h264_branch_desc(
     desc
         << "videorate drop-only=true ! video/x-raw,framerate="
         << framerate << "/1 ! ";
-    if (options.use_nvenc) {
+    if (options.encoder == GstVideoEncoder::Nvenc) {
         if (options.managed_nvenc_device_select) {
             desc
                 << "nvautogpuh264enc cuda-device-id=" << options.nvenc_cuda_device_id
@@ -379,6 +393,13 @@ void append_h264_branch_desc(
                 << " gop-size=" << key_int_max
                 << " ! video/x-h264,profile=baseline,stream-format=byte-stream";
         }
+    } else if (options.encoder == GstVideoEncoder::Vaapi) {
+        desc
+            << "vah264enc rate-control=cbr b-frames=0 ref-frames=1 target-usage="
+            << (settings.nvenc_high_quality ? 4 : 7)
+            << " bitrate=" << bitrate
+            << " key-int-max=" << key_int_max
+            << " ! video/x-h264,profile=constrained-baseline,stream-format=byte-stream";
     } else {
         desc
             << "x264enc tune=zerolatency speed-preset=ultrafast"
@@ -402,16 +423,27 @@ void append_h264_branch_desc(
         << " sync=false async=false";
 }
 
+const char* h264_encoder_family(GstVideoEncoder encoder) {
+    switch (encoder) {
+    case GstVideoEncoder::Nvenc:
+        return "nvenc";
+    case GstVideoEncoder::Vaapi:
+        return "vaapi";
+    case GstVideoEncoder::X264:
+        break;
+    }
+    return "x264";
+}
+
 void log_video_ladder(
     const char* mode,
     const SharedVideoSource& source,
     const std::vector<SharedVideoBranch>& branches,
-    bool nvenc,
-    int nvenc_cuda_device_id,
+    const H264BranchOptions& options,
     int attempt = 1) {
     std::cout << "Video ladder ("
               << (source.kind == SharedVideoSource::Kind::PipeWire ? "pipewire" : "ximagesrc")
-              << (nvenc ? ", nvenc" : ", x264")
+              << ", " << h264_encoder_family(options.encoder)
               << ", " << mode;
     if (source.kind == SharedVideoSource::Kind::PipeWire) {
         std::cout << " path=" << source.value;
@@ -422,8 +454,8 @@ void log_video_ladder(
             std::cout << " attempt=" << attempt;
         }
     }
-    if (nvenc && nvenc_cuda_device_id >= 0) {
-        std::cout << " cuda=" << nvenc_cuda_device_id;
+    if (options.encoder == GstVideoEncoder::Nvenc && options.nvenc_cuda_device_id >= 0) {
+        std::cout << " cuda=" << options.nvenc_cuda_device_id;
     }
     std::cout << "):";
     for (const auto& branch : branches) {
@@ -439,7 +471,10 @@ void log_video_ladder(
 }
 
 const char* h264_encoder_name(const H264BranchOptions& options) {
-    if (!options.use_nvenc) {
+    if (options.encoder == GstVideoEncoder::Vaapi) {
+        return "vah264enc";
+    }
+    if (options.encoder == GstVideoEncoder::X264) {
         return "x264enc";
     }
     return options.managed_nvenc_device_select ? "nvautogpuh264enc" : "nvh264enc";
@@ -460,7 +495,7 @@ std::string managed_pipeline_summary(
         out << " " << source.value;
     }
     out << " encoder=" << h264_encoder_name(options);
-    if (options.use_nvenc && options.nvenc_cuda_device_id >= 0) {
+    if (options.encoder == GstVideoEncoder::Nvenc && options.nvenc_cuda_device_id >= 0) {
         out << " cuda=" << options.nvenc_cuda_device_id;
     }
     if (attempt > 1) {
@@ -541,8 +576,7 @@ public:
             "gst-launch",
             source,
             branches,
-            options.use_nvenc,
-            options.nvenc_cuda_device_id);
+            options);
         return true;
     }
 
@@ -603,6 +637,7 @@ public:
             : GstVideoSourceKind::X11;
         graph.source.value = source.value;
         graph.source.target_object = source.target_object;
+        graph.encoder = options.encoder;
         graph.nvenc_cuda_device_id = options.nvenc_cuda_device_id;
         graph.branches.reserve(branches.size());
         for (const auto& branch : branches) {
@@ -636,8 +671,7 @@ public:
                 "in-process",
                 source,
                 branches,
-                options.use_nvenc,
-                options.nvenc_cuda_device_id);
+                options);
             return true;
         }
         last_error_ = reply.message.empty()
@@ -694,6 +728,7 @@ GstVideoGraph gst_graph_from_branches(
         : GstVideoSourceKind::X11;
     graph.source.value = source.value;
     graph.source.target_object = source.target_object;
+    graph.encoder = options.encoder;
     graph.nvenc_cuda_device_id = options.nvenc_cuda_device_id;
     graph.branches.reserve(branches.size());
     for (const auto& branch : branches) {
@@ -730,7 +765,7 @@ public:
 
     [[nodiscard]] bool running() const override {
 #if defined(ARCHSTREAMER_HAS_GST_LIBS)
-        return client_.running();
+        return client_.running() && !pipeline_error_.load();
 #else
         return false;
 #endif
@@ -743,11 +778,14 @@ public:
         pin_nvenc_cuda_device_order();
         stop();
 #if defined(ARCHSTREAMER_HAS_GST_LIBS)
+        pipeline_error_.store(false);
         const auto executable = gst_worker_executable();
         try {
-            client_.set_event_handler([](const GstVideoEvent& event) {
+            client_.set_event_handler([this](const GstVideoEvent& event) {
                 switch (event.kind) {
                 case GstVideoEventKind::Error:
+                    // The worker outlives a failed pipeline; report it as dead.
+                    pipeline_error_.store(true);
                     std::cerr << "GStreamer worker runtime error: " << event.message << '\n';
                     break;
                 case GstVideoEventKind::Warning:
@@ -785,8 +823,7 @@ public:
                 "gst-worker",
                 source,
                 branches,
-                options.use_nvenc,
-                options.nvenc_cuda_device_id);
+                options);
             return true;
         }
         last_error_ = reply.message.empty() ? "GStreamer worker failed to start" : reply.message;
@@ -809,6 +846,7 @@ public:
 
 private:
 #if defined(ARCHSTREAMER_HAS_GST_LIBS)
+    std::atomic<bool> pipeline_error_{false};
     GstVideoWorkerClient client_;
     std::string pipeline_id_;
 #endif
@@ -830,22 +868,30 @@ const char* video_pipeline_use_name(VideoPipelineUse use) {
     return "unknown";
 }
 
-H264BranchOptions probe_h264_branch_options(int nvenc_cuda_device_id) {
+std::vector<GstVideoEncoder> h264_encoder_candidates(int nvenc_cuda_device_id) {
 #if defined(ARCHSTREAMER_HAS_GST_LIBS)
-    const auto probed = gst_video_probe_h264(nvenc_cuda_device_id);
+    return gst_video_encoder_candidates(nvenc_cuda_device_id);
+#else
+    (void)nvenc_cuda_device_id;
+    return {GstVideoEncoder::X264};
+#endif
+}
+
+H264BranchOptions h264_branch_options(GstVideoEncoder encoder, int nvenc_cuda_device_id) {
+#if defined(ARCHSTREAMER_HAS_GST_LIBS)
+    const auto probed = gst_video_h264_options(encoder, nvenc_cuda_device_id);
     return H264BranchOptions{
-        probed.use_nvenc,
+        probed.encoder,
         probed.managed_nvenc_device_select,
         probed.nvenc_cuda_device_id,
     };
 #else
-    (void)nvenc_cuda_device_id;
-    return {};
+    return H264BranchOptions{encoder, false, nvenc_cuda_device_id};
 #endif
 }
 
 bool managed_inprocess_can_run(const H264BranchOptions& options) {
-    return !options.use_nvenc ||
+    return options.encoder != GstVideoEncoder::Nvenc ||
         options.nvenc_cuda_device_id < 0 ||
         options.managed_nvenc_device_select;
 }
@@ -901,6 +947,44 @@ std::unique_ptr<SharedVideoPipelineRunner> start_selected_video_pipeline(
     auto child = std::make_unique<ChildProcessVideoPipelineRunner>();
     child->start(source, branches, options, stderr_path);
     return child;
+}
+
+/**
+ * Start on candidate [encoder_index]; if it fails, move down to the next encoder.
+ * encoder_index only advances once a fallback actually runs, and stays there for the
+ * session: retrying a full GPU on every quality change would stall players each time.
+ */
+std::unique_ptr<SharedVideoPipelineRunner> start_video_pipeline_with_fallback(
+    const SharedVideoSource& source,
+    const std::vector<SharedVideoBranch>& branches,
+    int nvenc_cuda_device_id,
+    std::size_t& encoder_index,
+    VideoPipelineUse use,
+    const std::optional<std::string>& stderr_path = std::nullopt) {
+    const auto candidates = h264_encoder_candidates(nvenc_cuda_device_id);
+    const auto first = std::min(encoder_index, candidates.size() - 1);
+    for (auto index = first;; ++index) {
+        const auto options = h264_branch_options(candidates[index], nvenc_cuda_device_id);
+        try {
+            auto pipeline =
+                start_selected_video_pipeline(source, branches, options, use, stderr_path);
+            if (index != first) {
+                std::cerr
+                    << "Video encoder fallback: using " << h264_encoder_name(options)
+                    << " for the rest of this session\n";
+            }
+            encoder_index = index;
+            return pipeline;
+        } catch (const std::exception& error) {
+            if (index + 1 >= candidates.size()) {
+                throw;
+            }
+            std::cerr
+                << "Video encoder " << h264_encoder_name(options) << " failed for "
+                << video_pipeline_use_name(use) << ": " << error.what()
+                << "; trying " << h264_encoder_family(candidates[index + 1]) << '\n';
+        }
+    }
 }
 
 bool pipeline_running(const std::unique_ptr<SharedVideoPipelineRunner>& pipeline) {
@@ -1232,13 +1316,13 @@ std::optional<std::string> GStreamerVideoFanout::begin_tier_cutover(
         source_kind_ == SourceKind::PipeWire ? pipewire_target_.path : display_,
         source_kind_ == SourceKind::PipeWire ? pipewire_target_.target_object : std::string{},
     };
-    const auto options = probe_h264_branch_options(nvenc_cuda_device_id_);
     const auto branch = SharedVideoBranch{settings, {{slot->host, staging_port}}};
     try {
-        slot->staging = start_selected_video_pipeline(
+        slot->staging = start_video_pipeline_with_fallback(
             source,
             {branch},
-            options,
+            nvenc_cuda_device_id_,
+            encoder_index_,
             VideoPipelineUse::Staging,
             staging_encode_log_path());
     } catch (const std::exception& ex) {
@@ -1417,6 +1501,36 @@ bool GStreamerVideoFanout::shared_pipeline_running() const {
     return shared_pipeline_ != nullptr && shared_pipeline_->running();
 }
 
+bool GStreamerVideoFanout::recover_dead_pipeline() {
+    // X11 only: our Xvfb outlives the encoder. A dead PipeWire source usually means
+    // gamescope exited, and the session loop is about to notice that itself.
+    if (source_kind_ != SourceKind::X11 || display_.empty() || shared_pipeline_running()) {
+        return false;
+    }
+    const bool needs_shared = std::any_of(
+        destinations_.begin(), destinations_.end(), [](const Destination& destination) {
+            return !pipeline_running(destination.dedicated);
+        });
+    const auto now = std::chrono::steady_clock::now();
+    if (!needs_shared || failed_recoveries_ >= MaxFailedRecoveries || now < next_recovery_) {
+        return false;
+    }
+    next_recovery_ = now + RecoveryInterval;
+
+    const auto last_candidate = h264_encoder_candidates(nvenc_cuda_device_id_).size() - 1;
+    encoder_index_ = std::min(encoder_index_ + 1, last_candidate);
+    std::cerr << "Video pipeline died mid-session; restarting it on the fallback encoder\n";
+    try {
+        restart_pipeline();
+    } catch (const std::exception& error) {
+        ++failed_recoveries_;
+        std::cerr << "Video pipeline recovery failed: " << error.what() << '\n';
+        return false;
+    }
+    failed_recoveries_ = 0;
+    return shared_pipeline_running();
+}
+
 void GStreamerVideoFanout::restart_pipeline() {
     std::vector<SharedVideoBranch> branches;
     for (const auto& destination : destinations_) {
@@ -1520,9 +1634,6 @@ void GStreamerVideoFanout::apply_encode_tree(const VideoEncodeSettings& trunk) {
         log_restart_step("pipewire environment configured");
     }
 
-    const auto options = probe_h264_branch_options(nvenc_cuda_device_id_);
-    log_restart_step("nvenc probe complete");
-
     const SharedVideoSource source{
         source_kind_ == SourceKind::PipeWire
             ? SharedVideoSource::Kind::PipeWire
@@ -1569,10 +1680,11 @@ void GStreamerVideoFanout::apply_encode_tree(const VideoEncodeSettings& trunk) {
         }
         stop_sample_pipelines();
         stop_shared_pipeline();
-        shared_pipeline_ = start_selected_video_pipeline(
+        shared_pipeline_ = start_video_pipeline_with_fallback(
             source,
             graph_branches,
-            options,
+            nvenc_cuda_device_id_,
+            encoder_index_,
             VideoPipelineUse::Shared);
         trunk_settings_ = trunk_branch.settings;
         trunk_clients_ = trunk_branch.clients;
@@ -1786,6 +1898,10 @@ bool GStreamerMediaServer::consume_video_layout_rebuilt() {
         return false;
     }
     return video_fanout_->consume_last_layout_rebuilt();
+}
+
+bool GStreamerMediaServer::recover_dead_video() {
+    return video() && video_fanout_->recover_dead_pipeline();
 }
 
 bool GStreamerMediaServer::restart_shared_audio() {

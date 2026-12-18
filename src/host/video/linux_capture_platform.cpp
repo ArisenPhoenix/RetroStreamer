@@ -103,7 +103,8 @@ void apply_standalone_capture_prefix(
             << "Yuzu: gamescope " << (headless ? "headless" : "nested window")
             << " via " << command_prefix.front()
             << " (" << width << "x" << height
-            << ", prefer-vk-device " << gamescope_vk_device
+            << ", prefer-vk-device "
+            << (gamescope_vk_device.empty() ? std::string{"default"} : gamescope_vk_device)
             << ", Gamescope WSI enabled)\n";
         for (const auto& [key, value] : gamescope_launch_environment()) {
             if (key == "VK_ADD_IMPLICIT_LAYER_PATH") {
@@ -123,7 +124,7 @@ void apply_standalone_capture_prefix(
         command_prefix = std::move(prefix);
         std::cout
             << "Yuzu: VirtualGL OpenGL via " << command_prefix.front()
-            << " (3D " << default_vgl_display()
+            << " (3D " << resolve_vgl_display(present.vgl_device)
             << ", capture " << present.display << ")\n";
     }
 }
@@ -144,7 +145,8 @@ void apply_retroarch_vgl_prefix(
     command_prefix = std::move(prefix);
     std::cout
         << "RetroArch: VirtualGL via " << command_prefix.front()
-        << " (3D on " << default_vgl_display()
+        << " (3D on "
+        << resolve_vgl_display(resolved_gpu.has_value() ? resolved_gpu->dri_card : std::string{})
         << ", capture " << present.display;
     if (resolved_gpu.has_value() && !resolved_gpu->prime_provider.empty()) {
         std::cout << ", PRIME " << resolved_gpu->prime_provider;

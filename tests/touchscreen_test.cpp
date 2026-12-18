@@ -4,9 +4,11 @@
 #include "host/emulators/nds/melonds_touchscreen.hpp"
 #include "host/input/input_router.hpp"
 
+#include <atomic>
 #include <iostream>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <unistd.h>
@@ -77,6 +79,81 @@ void test_router_drives_any_touchscreen() {
     check(screen.use_count() == 1, "unplugging lets go of the touchscreen");
 }
 
+void test_leaving_lifts_the_stylus() {
+    NoPads pads;
+    InputRouter router(pads);
+    router.set_seat_assignment(SeatAssignment{{PlayerSeat{1, 0, 0}, PlayerSeat{2, 0, 1}}});
+    router.set_udp_session_tokens({ClientInfo{1, 42, "first"}, ClientInfo{2, 42, "second"}});
+    const auto screen = std::make_shared<RecordingTouchscreen>();
+    router.set_touchscreen(screen);
+    const auto expect = [&](std::vector<std::string> log, const std::string& what) {
+        check(screen->log == log, what);
+        screen->log.clear();
+    };
+
+    const auto last = touch_at(42, 10, 5, true);
+    router.route(last);
+    router.neutralize_client(1);
+    expect({"5,7", "up"}, "leaving while touching lifts the stylus");
+    check(!router.route(last), "a late copy of the last touch does not press again");
+    router.neutralize_client(1);
+    expect({}, "a lifted stylus is not lifted twice");
+    check(router.route(touch_at(42, 20, 6, true)), "a returning player can touch again");
+    router.route(touch_at(42, 30, 6, false));
+    router.neutralize_client(1);
+    expect({"6,7", "up"}, "leaving after lifting sends nothing more");
+
+    auto second = touch_at(42, 40, 9, true);
+    second.client_id = 2;
+    router.route(second);
+    router.neutralize_client(1);
+    expect({"9,7"}, "leaving does not lift another player's stylus");
+}
+
+/** Fails when two threads use it at once, as they may not share one connection. */
+class OneAtATimeTouchscreen : public VirtualTouchscreen {
+public:
+    bool touch(std::uint16_t, std::uint16_t) override { return use(true); }
+    bool release() override { return use(false); }
+    std::atomic<bool> busy{false};
+    std::atomic<bool> overlapped{false};
+    std::atomic<bool> down{false};
+
+private:
+    bool use(bool pressed) {
+        if (busy.exchange(true)) {
+            overlapped = true;
+        }
+        std::this_thread::yield();
+        down = pressed;
+        busy = false;
+        return true;
+    }
+};
+
+void test_leaving_during_touches() {
+    NoPads pads;
+    InputRouter router(pads);
+    router.set_seat_assignment(SeatAssignment{{PlayerSeat{1, 0, 0}}});
+    router.set_udp_session_tokens({ClientInfo{1, 42, "player"}});
+    const auto screen = std::make_shared<OneAtATimeTouchscreen>();
+    router.set_touchscreen(screen);
+    std::atomic<bool> done{false};
+    std::thread touches([&] {
+        for (std::uint64_t time = 1; time <= 50000; ++time) {
+            router.route(touch_at(42, time * 10, 5, true));
+        }
+        done = true;
+    });
+    while (!done) {
+        router.neutralize_client(1);
+    }
+    touches.join();
+    router.neutralize_client(1);
+    check(!screen->overlapped, "touches and leaving never reach the emulator at once");
+    check(!screen->down, "the stylus ends up lifted");
+}
+
 void test_melonds_touchscreen() {
     const auto name = "archstreamer-touch-test-" + std::to_string(::getpid());
     {
@@ -103,6 +180,8 @@ void test_melonds_touchscreen() {
 
 int main() {
     test_router_drives_any_touchscreen();
+    test_leaving_lifts_the_stylus();
+    test_leaving_during_touches();
     test_melonds_touchscreen();
     if (failures != 0) {
         std::cerr << failures << " check(s) failed\n";

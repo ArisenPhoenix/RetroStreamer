@@ -31,6 +31,7 @@ void InputRouter::set_udp_session_tokens(std::vector<ClientInfo> clients) {
 void InputRouter::set_touchscreen(std::shared_ptr<VirtualTouchscreen> touchscreen) {
     std::lock_guard lock(mutex_);
     touchscreen_ = std::move(touchscreen);
+    touching_.reset();
 }
 
 void InputRouter::set_emulator_backend(EmulatorControlBackend backend) {
@@ -137,6 +138,7 @@ bool InputRouter::route(const KeyboardInput& input) {
 }
 
 bool InputRouter::route(const TouchInput& input) {
+    std::lock_guard touch_lock(touch_mutex_);
     // Shared, so unplugging it on another thread cannot pull it away mid-touch.
     std::shared_ptr<VirtualTouchscreen> touchscreen;
     {
@@ -160,6 +162,11 @@ bool InputRouter::route(const TouchInput& input) {
         }
         last_touch_timestamp_by_player_[key] = input.timestamp_us;
         touchscreen = touchscreen_;
+        if (input.pressed) {
+            touching_ = key;
+        } else {
+            touching_.reset();
+        }
         if (!first_touch_logged_) {
             first_touch_logged_ = true;
             std::cout
@@ -183,7 +190,7 @@ void InputRouter::apply_emulator_control(const EmulatorControl& control) {
 }
 
 void InputRouter::neutralize_client(ClientId client_id) {
-    std::lock_guard lock(mutex_);
+    std::unique_lock lock(mutex_);
     for (const auto& seat : assignment_.seats) {
         if (seat.client_id != client_id) {
             continue;
@@ -204,6 +211,24 @@ void InputRouter::neutralize_client(ClientId client_id) {
         keyboard_->release_all();
         last_keyboard_client_.reset();
     }
+    lock.unlock();
+    lift_touch_of(client_id);
+}
+
+void InputRouter::lift_touch_of(ClientId client_id) {
+    std::lock_guard touch_lock(touch_mutex_);
+    std::shared_ptr<VirtualTouchscreen> touchscreen;
+    {
+        std::lock_guard lock(mutex_);
+        if (touchscreen_ == nullptr || !touching_.has_value() || touching_->client_id != client_id) {
+            return;
+        }
+        // Same as for buttons: a late copy of the last packet must not press again.
+        ++last_touch_timestamp_by_player_[*touching_];
+        touching_.reset();
+        touchscreen = touchscreen_;
+    }
+    touchscreen->release();
 }
 
 bool InputRouter::PlayerKey::operator<(const PlayerKey& other) const {

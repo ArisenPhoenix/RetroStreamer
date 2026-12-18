@@ -316,7 +316,7 @@ int HostApp::run_direct_session(
     }
 
     InputRouter input_router(gamepads, &keyboard);
-    auto melonds_touch_ctrl = configure_session_input_router(
+    const auto touchscreen = configure_session_input_router(
         input_router,
         keyboard,
         launch_plan,

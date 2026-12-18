@@ -6,12 +6,10 @@
 #include "host/input/input_router_demux.hpp"
 #include "host/contracts/launch.hpp"
 #include "host/video/media_server.hpp"
-#include "host/emulator_ipc/melonds_ctrl_client.hpp"
 #include "host/input/network_input_receiver.hpp"
 #include "host/emulators/save_profile.hpp"
 #include "host/emulators/switch/ryujinx_startup_watchdog.hpp"
 #include "host/session/control_monitor.hpp"
-#include "host/session/ds_screen_tracker.hpp"
 #include "host/session/launch_assemble.hpp"
 #include "host/session/launch_types.hpp"
 #include "host/session/lobby.hpp"
@@ -19,12 +17,14 @@
 #include "host/session/session_join_queue.hpp"
 #include "host/session/session_link_relaunch.hpp"
 #include "host/session/slot_lease.hpp"
+#include "host/session/touch_area_tracker.hpp"
 #include "host/session/types.hpp"
 #include "host/video/capture_platform.hpp"
 #include "host/audio/streaming_audio_sink.hpp"
 #include "host/audio/audio_channel.hpp"
 #include "host/db/cadence_session_tracker.hpp"
 #include "host/input/virtual_keyboard.hpp"
+#include "host/input/virtual_touchscreen.hpp"
 #include "host/hardware/default_host_platform.hpp"
 #include "client/controller_manager.hpp"
 
@@ -145,9 +145,9 @@ private:
     std::unique_ptr<HostVirtualGamepadBus> gamepads_;
     std::unique_ptr<VirtualKeyboard> keyboard_;
     std::unique_ptr<InputRouter> input_router_;
-    /** Persistent melonDS ctrl socket for remoted stylus (TouchInput). */
-    std::unique_ptr<MelonDsCtrlClient> melonds_touch_ctrl_;
-    DsScreenTracker ds_screen_;
+    /** Only for systems with touch; null otherwise. */
+    std::shared_ptr<VirtualTouchscreen> touchscreen_;
+    TouchAreaTracker touch_area_;
     /** Owns per-slot Pulse sink + application.id for concurrent audio. */
     std::unique_ptr<SessionAudioChannel> audio_channel_;
     std::unique_ptr<MediaServer> media_server_;

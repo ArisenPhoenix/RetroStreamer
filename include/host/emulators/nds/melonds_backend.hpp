@@ -4,6 +4,7 @@
 #include "host/emulator_ipc/melonds_ctrl_client.hpp"
 #include "host/emulators/nds/melonds_user_profile.hpp"
 #include "host/input/pad_plan.hpp"
+#include "host/input/virtual_touchscreen.hpp"
 #include "host/emulators/retroarch_process.hpp"
 #include "host/emulators/save_profile.hpp"
 #include "host/emulators/standalone_emulator.hpp"
@@ -56,6 +57,9 @@ public:
     const MelonDsUserProfile* profile() const {
         return profile_.has_value() ? &*profile_ : nullptr;
     }
+
+    /** The DS stylus of the prepared session; null before prepare(). */
+    std::shared_ptr<VirtualTouchscreen> make_touchscreen() const;
 
     /** Mid-session LAN via patched melonDS control socket (no process restart). */
     bool lan_host(std::string_view player_name, int num_players = 2) const;

@@ -1,10 +1,8 @@
 #include "host/session/run_helpers.hpp"
 
-#include "common/ds_touch_mapping.hpp"
 #include "host/video/capture_platform.hpp"
 #include "host/input/input_router.hpp"
 #include "host/hardware/local_controller_bridge.hpp"
-#include "host/emulator_ipc/melonds_ctrl_client.hpp"
 #include "host/hardware/default_host_platform.hpp"
 #include "host/session/backend_state.hpp"
 #include "host/session/launch_types.hpp"
@@ -273,7 +271,7 @@ std::unique_ptr<MediaServer> start_host_media_server_if_needed(
     return media_server;
 }
 
-std::unique_ptr<MelonDsCtrlClient> configure_session_input_router(
+std::shared_ptr<VirtualTouchscreen> configure_session_input_router(
     InputRouter& input_router,
     VirtualKeyboard& keyboard,
     const HostLaunchPlan& launch_plan,
@@ -289,26 +287,13 @@ std::unique_ptr<MelonDsCtrlClient> configure_session_input_router(
         input_router.set_emulator_backend(EmulatorControlBackend::RetroArch);
     }
 
-    auto melonds_touch_ctrl = std::unique_ptr<MelonDsCtrlClient>{};
     if (backends.melonds_backend != nullptr && backends.melonds_backend->profile() != nullptr) {
-        const auto& ctrl_name = backends.melonds_backend->profile()->ctrl_server_name;
-        keyboard.set_melonds_ctrl_name(ctrl_name);
-        melonds_touch_ctrl = std::make_unique<MelonDsCtrlClient>(ctrl_name);
-        MelonDsCtrlClient* touch_ctrl = melonds_touch_ctrl.get();
-        input_router.set_touch_handler([touch_ctrl](const TouchInput& input) {
-            if (touch_ctrl == nullptr) {
-                return false;
-            }
-            if (input.pressed) {
-                std::uint16_t x = 0;
-                std::uint16_t y = 0;
-                ds_coords_from_normalized_u16(input.x, input.y, x, y);
-                return touch_ctrl->touch(x, y);
-            }
-            return touch_ctrl->touch_end();
-        });
+        keyboard.set_melonds_ctrl_name(backends.melonds_backend->profile()->ctrl_server_name);
     }
-    return melonds_touch_ctrl;
+
+    auto touchscreen = make_session_touchscreen(backends);
+    input_router.set_touchscreen(touchscreen);
+    return touchscreen;
 }
 
 void park_session_game_audio(

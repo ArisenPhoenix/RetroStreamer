@@ -134,7 +134,7 @@ void ActiveSessionSlot::thread_main() {
         try {
             if (input_router_ != nullptr) {
                 unregister_input_clients();
-                input_router_->set_touch_handler({});
+                input_router_->set_touchscreen(nullptr);
                 input_router_.reset();
             }
             unplug_session_keyboard(keyboard_.get());
@@ -243,14 +243,11 @@ void ActiveSessionSlot::cleanup(
     // and takes down the whole host_runner lobby with the session.
     if (input_router_ != nullptr) {
         unregister_input_clients();
-        input_router_->set_touch_handler({});
+        input_router_->set_touchscreen(nullptr);
         input_router_.reset();
     }
-    if (melonds_touch_ctrl_ != nullptr) {
-        melonds_touch_ctrl_->close_touch_channel();
-        melonds_touch_ctrl_.reset();
-    }
-    ds_screen_.reset();
+    touchscreen_.reset();
+    touch_area_.reset();
     unplug_session_keyboard(keyboard_.get());
     keyboard_.reset();
 
@@ -515,7 +512,7 @@ void ActiveSessionSlot::run_session() {
     }
 
     input_router_ = std::make_unique<InputRouter>(*gamepads_, keyboard_.get());
-    melonds_touch_ctrl_ = configure_session_input_router(
+    touchscreen_ = configure_session_input_router(
         *input_router_,
         *keyboard_,
         launch_plan,
@@ -731,7 +728,7 @@ void ActiveSessionSlot::poll_while(
             .media_server = media_server_.get(),
             .input_router = input_router_.get(),
             .input_demux = config_.input_demux,
-            .ds_screen = ds_screen_,
+            .touch_area = touch_area_,
             .cadence = cadence_tracker_,
         });
         if (take_local_session_view_request(slot_config_.save_root, config_.slot_index)) {
@@ -805,9 +802,9 @@ void ActiveSessionSlot::poll_while(
             }
         }
 
-        // Poll melonDS screen AABBs so client touch hit-target follows swap/emphasis.
-        if (melonds_touch_ctrl_ != nullptr) {
-            ds_screen_.poll(*melonds_touch_ctrl_, config_.plan);
+        // The touch area moves when screens swap or resize; keep clients' hit target on it.
+        if (touchscreen_ != nullptr) {
+            touch_area_.poll(*touchscreen_, config_.plan);
         }
     }
 }

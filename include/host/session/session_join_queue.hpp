@@ -4,7 +4,7 @@
 #include "host/db/cadence_session_tracker.hpp"
 #include "host/input/input_router.hpp"
 #include "host/input/input_router_demux.hpp"
-#include "host/session/ds_screen_tracker.hpp"
+#include "host/session/touch_area_tracker.hpp"
 #include "host/session/types.hpp"
 #include "host/video/media_server.hpp"
 
@@ -25,7 +25,7 @@ struct SessionJoinContext {
     MediaServer* media_server = nullptr;
     InputRouter* input_router = nullptr;
     InputRouterDemux* input_demux = nullptr;
-    const DsScreenTracker& ds_screen;
+    const TouchAreaTracker& touch_area;
     const CadenceSessionTracker& cadence;
 };
 

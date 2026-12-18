@@ -1,7 +1,7 @@
 #pragma once
 
 #include "common/protocol.hpp"
-#include "host/emulator_ipc/melonds_ctrl_client.hpp"
+#include "host/input/virtual_touchscreen.hpp"
 #include "host/session/types.hpp"
 
 #include <chrono>
@@ -9,11 +9,11 @@
 
 namespace archstreamer {
 
-/** Keeps clients told where the DS bottom screen is, so stylus input lands on it. */
-class DsScreenTracker {
+/** Keeps clients told where the touch area is, so stylus input lands on it. */
+class TouchAreaTracker {
 public:
-    /** Ask melonDS for its screens now and then; tell every client when they moved. */
-    void poll(MelonDsCtrlClient& ctrl, SessionPlan& plan);
+    /** Ask the touchscreen now and then; tell every client when the area moved. */
+    void poll(VirtualTouchscreen& touchscreen, SessionPlan& plan);
     /** Late join / reconnect: send the last known layout, if there is one. */
     void send_current_to(SessionClientConnection& client) const;
     void reset();

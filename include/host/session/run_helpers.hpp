@@ -23,7 +23,7 @@ namespace archstreamer {
 
 class InputRouter;
 class LocalControllerBridge;
-class MelonDsCtrlClient;
+class VirtualTouchscreen;
 struct SessionBackendState;
 
 /** Soft-fail keyboard plug: retry on virtual Xvfb/Xephyr; single try on host.
@@ -70,7 +70,8 @@ struct HostMediaStartRequest {
 std::unique_ptr<MediaServer> start_host_media_server_if_needed(
     const HostMediaStartRequest& req);
 
-std::unique_ptr<MelonDsCtrlClient> configure_session_input_router(
+/** Returns the session's touchscreen, or null when its system has none. */
+std::shared_ptr<VirtualTouchscreen> configure_session_input_router(
     InputRouter& input_router,
     VirtualKeyboard& keyboard,
     const HostLaunchPlan& launch_plan,

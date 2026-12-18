@@ -2,6 +2,7 @@
 
 #include "host/emulators/nds/default_melonds_platform.hpp"
 #include "host/emulator_ipc/melonds_ctrl_client.hpp"
+#include "host/emulators/nds/melonds_touchscreen.hpp"
 #include "host/emulators/nds/melonds_user_profile.hpp"
 #include "host/input/pad_plan.hpp"
 
@@ -85,6 +86,13 @@ void MelonDsBackend::assign_launch_env_profile(
     if (prep.pad_plan.has_value()) {
         env.plug.seat = std::move(prep.pad_plan);
     }
+}
+
+std::shared_ptr<VirtualTouchscreen> MelonDsBackend::make_touchscreen() const {
+    if (!profile_.has_value()) {
+        return nullptr;
+    }
+    return std::make_shared<MelonDsTouchscreen>(profile_->ctrl_server_name);
 }
 
 bool MelonDsBackend::lan_host(std::string_view player_name, int num_players) const {

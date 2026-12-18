@@ -130,8 +130,8 @@ void SessionJoinQueue::drain(const SessionJoinContext& ctx) {
                 ctx.input_demux->register_router(join.client_id, ctx.input_router);
             }
 
-            // Late join / reconnect: push current bottom-screen hit target if known.
-            ctx.ds_screen.send_current_to(*joined_client);
+            // Late join / reconnect: push the current touch area if known.
+            ctx.touch_area.send_current_to(*joined_client);
         } catch (const std::exception& error) {
             try {
                 pending.request.stream.send_packet(serialize_packet(ErrorPacket{error.what()}));

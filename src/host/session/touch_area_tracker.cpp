@@ -1,4 +1,4 @@
-#include "host/session/ds_screen_tracker.hpp"
+#include "host/session/touch_area_tracker.hpp"
 
 #include "common/serialization.hpp"
 
@@ -7,7 +7,7 @@
 namespace archstreamer {
 namespace {
 
-void send_ds_screen_layout_to_client(
+void send_screen_layout_to_client(
     SessionClientConnection& client,
     const DsScreenLayout& layout) {
     if (client.lifecycle.connection_state != SessionConnectionState::Connected) {
@@ -22,38 +22,35 @@ void send_ds_screen_layout_to_client(
     }
 }
 
-void broadcast_ds_screen_layout(SessionPlan& plan, const DsScreenLayout& layout) {
+void broadcast_screen_layout(SessionPlan& plan, const DsScreenLayout& layout) {
     for (auto& client : plan.clients) {
-        send_ds_screen_layout_to_client(client, layout);
+        send_screen_layout_to_client(client, layout);
     }
 }
 
 } // namespace
 
-void DsScreenTracker::poll(MelonDsCtrlClient& ctrl, SessionPlan& plan) {
+void TouchAreaTracker::poll(VirtualTouchscreen& touchscreen, SessionPlan& plan) {
     const auto now = std::chrono::steady_clock::now();
-    constexpr auto kDsScreenPollInterval = std::chrono::milliseconds(250);
+    constexpr auto kPollInterval = std::chrono::milliseconds(250);
     if (last_query_.time_since_epoch().count() == 0 ||
-        now - last_query_ >= kDsScreenPollInterval) {
+        now - last_query_ >= kPollInterval) {
         last_query_ = now;
-        DsScreenLayout layout;
-        if (ctrl.query_screens(layout)) {
-            if (!last_layout_.has_value() ||
-                *last_layout_ != layout) {
-                last_layout_ = layout;
-                broadcast_ds_screen_layout(plan, layout);
-            }
+        const auto layout = touchscreen.screen_layout();
+        if (layout.has_value() && last_layout_ != layout) {
+            last_layout_ = layout;
+            broadcast_screen_layout(plan, *layout);
         }
     }
 }
 
-void DsScreenTracker::send_current_to(SessionClientConnection& client) const {
+void TouchAreaTracker::send_current_to(SessionClientConnection& client) const {
     if (last_layout_.has_value()) {
-        send_ds_screen_layout_to_client(client, *last_layout_);
+        send_screen_layout_to_client(client, *last_layout_);
     }
 }
 
-void DsScreenTracker::reset() {
+void TouchAreaTracker::reset() {
     last_layout_.reset();
     last_query_ = {};
 }

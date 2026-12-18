@@ -28,9 +28,9 @@ void InputRouter::set_udp_session_tokens(std::vector<ClientInfo> clients) {
     }
 }
 
-void InputRouter::set_touch_handler(TouchHandler handler) {
+void InputRouter::set_touchscreen(std::shared_ptr<VirtualTouchscreen> touchscreen) {
     std::lock_guard lock(mutex_);
-    touch_handler_ = std::move(handler);
+    touchscreen_ = std::move(touchscreen);
 }
 
 void InputRouter::set_emulator_backend(EmulatorControlBackend backend) {
@@ -137,10 +137,11 @@ bool InputRouter::route(const KeyboardInput& input) {
 }
 
 bool InputRouter::route(const TouchInput& input) {
-    TouchHandler handler;
+    // Shared, so unplugging it on another thread cannot pull it away mid-touch.
+    std::shared_ptr<VirtualTouchscreen> touchscreen;
     {
         std::lock_guard lock(mutex_);
-        if (!touch_handler_) {
+        if (touchscreen_ == nullptr) {
             return false;
         }
         if (!input_token_valid(input.client_id, input.udp_session_token)) {
@@ -158,7 +159,7 @@ bool InputRouter::route(const TouchInput& input) {
             return false;
         }
         last_touch_timestamp_by_player_[key] = input.timestamp_us;
-        handler = touch_handler_;
+        touchscreen = touchscreen_;
         if (!first_touch_logged_) {
             first_touch_logged_ = true;
             std::cout
@@ -167,7 +168,7 @@ bool InputRouter::route(const TouchInput& input) {
                 << ") pressed=" << (input.pressed ? 1 : 0) << '\n';
         }
     }
-    return handler(input);
+    return input.pressed ? touchscreen->touch(input.x, input.y) : touchscreen->release();
 }
 
 void InputRouter::apply_emulator_control(const EmulatorControl& control) {

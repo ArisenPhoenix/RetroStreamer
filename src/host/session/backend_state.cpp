@@ -7,6 +7,10 @@
 
 namespace archstreamer {
 
+std::shared_ptr<VirtualTouchscreen> make_session_touchscreen(const SessionBackendState& backends) {
+    return backends.melonds_backend != nullptr ? backends.melonds_backend->make_touchscreen() : nullptr;
+}
+
 void prepare_session_standalone_backend(
     std::string_view system_key,
     RetroArchLaunchConfig& launch_config,

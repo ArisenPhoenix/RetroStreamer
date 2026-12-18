@@ -474,6 +474,7 @@ if(ARCHSTREAMER_BUILD_HOST)
     add_library(archstreamer_emulators
         src/host/emulators/libretro_core_registry.cpp
         src/host/emulators/nds/melonds_backend.cpp
+        src/host/emulators/nds/melonds_touchscreen.cpp
         src/host/emulators/nds/melonds_user_profile.cpp
         src/host/emulators/nds_display_layout.cpp
         src/host/emulators/ps2_memcard.cpp
@@ -598,7 +599,6 @@ if(ARCHSTREAMER_BUILD_HOST)
         src/host/session/backend_state.cpp
         src/host/session/control_monitor.cpp
         src/host/session/direct_session_launch.cpp
-        src/host/session/ds_screen_tracker.cpp
         src/host/session/emulator_backend.cpp
         src/host/session/host_session_hub.cpp
         src/host/session/launch_assemble.cpp
@@ -614,6 +614,7 @@ if(ARCHSTREAMER_BUILD_HOST)
         src/host/session/session_video_controller.cpp
         src/host/session/slot_launch.cpp
         src/host/session/slot_lease.cpp
+        src/host/session/touch_area_tracker.cpp
         src/host/user/controls_db_sync.cpp
     )
     if(WIN32)
@@ -695,6 +696,10 @@ if(ARCHSTREAMER_BUILD_HOST)
             target_link_libraries(emulator_ipc_test PRIVATE archstreamer_emulator_ipc)
             add_test(NAME emulator_ipc COMMAND emulator_ipc_test)
             set_tests_properties(emulator_ipc PROPERTIES TIMEOUT 15)
+            add_executable(touchscreen_test tests/touchscreen_test.cpp)
+            target_link_libraries(touchscreen_test PRIVATE archstreamer_emulators)
+            add_test(NAME touchscreen COMMAND touchscreen_test)
+            set_tests_properties(touchscreen PROPERTIES TIMEOUT 15)
             add_executable(audio_launch_environment_test tests/audio_launch_environment_test.cpp)
             target_link_libraries(audio_launch_environment_test PRIVATE archstreamer_audio)
             add_test(NAME audio_launch_environment COMMAND audio_launch_environment_test)

@@ -3,6 +3,7 @@
 #include "host/emulators/nds/melonds_backend.hpp"
 #include "host/emulators/retroarch_config_writer.hpp"
 #include "host/emulators/switch/switch_backend.hpp"
+#include "host/input/virtual_touchscreen.hpp"
 #include "host/session/launch_types.hpp"
 #include "host/video/capture_platform.hpp"
 
@@ -24,6 +25,9 @@ struct SessionBackendState {
     std::filesystem::path switch_ryujinx_data_root;
     std::string system_key;
 };
+
+/** Touchscreen of the running system, or null. New touch systems are added here. */
+std::shared_ptr<VirtualTouchscreen> make_session_touchscreen(const SessionBackendState& backends);
 
 struct SessionUserContext {
     SaveProfile& save_profile;

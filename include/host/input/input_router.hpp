@@ -6,9 +6,10 @@
 #include "host/input/seat_manager.hpp"
 #include "host/input/virtual_gamepad.hpp"
 #include "host/input/virtual_keyboard.hpp"
+#include "host/input/virtual_touchscreen.hpp"
 
-#include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <vector>
@@ -17,14 +18,12 @@ namespace archstreamer {
 
 class InputRouter {
 public:
-    using TouchHandler = std::function<bool(const TouchInput&)>;
-
     InputRouter(VirtualGamepadBus& gamepads, VirtualKeyboard* keyboard = nullptr);
 
     void set_seat_assignment(SeatAssignment assignment);
     void set_udp_session_tokens(std::vector<ClientInfo> clients);
-    /** Optional melonDS (etc.) stylus sink; cleared automatically when null. */
-    void set_touch_handler(TouchHandler handler);
+    /** Plug in the session's touchscreen; null for systems without touch. */
+    void set_touchscreen(std::shared_ptr<VirtualTouchscreen> touchscreen);
     /** Which backend applies EmulatorControl intents (also sets Switch-style hotkeys). */
     void set_emulator_backend(EmulatorControlBackend backend);
     bool route(const ControllerInput& input);
@@ -47,7 +46,7 @@ private:
     VirtualGamepadBus& gamepads_;
     VirtualKeyboard* keyboard_ = nullptr;
     EmulatorControlPlane control_plane_;
-    TouchHandler touch_handler_;
+    std::shared_ptr<VirtualTouchscreen> touchscreen_;
     SeatAssignment assignment_;
     std::map<ClientId, std::uint64_t> udp_session_tokens_;
     std::map<PlayerKey, std::uint64_t> last_input_timestamp_by_player_;

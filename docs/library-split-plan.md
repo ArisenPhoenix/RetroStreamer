@@ -154,8 +154,11 @@ Done:
 - `active_session_slot.cpp` (1,318 lines) is now starting, running and ending a
   session, at 815 lines. Startup helpers moved to `session/slot_launch`, joins and
   reconnects to `session/session_join_queue`, restarts for linked games to
-  `session/session_link_relaunch`, and DS touch layout to
-  `session/ds_screen_tracker`.
+  `session/session_link_relaunch`, and the touch area to
+  `session/touch_area_tracker`.
+- Touch is an optional device like the keyboard. `input/virtual_touchscreen` is the
+  interface and `emulators/nds/melonds_touchscreen` the DS version, so sessions and
+  the input router no longer know about melonDS touch.
 
 Still to do:
 

@@ -21,7 +21,9 @@ down. The parts it calls have their own files:
   emulator start; without the pads the emulator gets no button presses.
 - `session_join_queue.cpp`: late viewers and reconnecting players waiting to enter.
 - `session_link_relaunch.cpp`: restarts the emulator when two players link games.
-- `ds_screen_tracker.cpp`: tells clients where the DS touch screen is.
+- `touch_area_tracker.cpp`: tells clients where the touch area is. It works with any
+  `VirtualTouchscreen`; `make_session_touchscreen` in `backend_state.cpp` is the
+  one place that picks which system's touchscreen a session gets.
 
 The session layer is the runtime owner once play starts. It should receive
 validated input from lobby and plug `host/contracts/` types into console, video,

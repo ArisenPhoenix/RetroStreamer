@@ -9,14 +9,16 @@ that names the concern it owns.
 
 The main buckets are:
 
-- `contracts/`: shared language (`PresentTarget`, `GpuTarget`, `AudioTap`, `PadPlan`, `EmulatorPlug`).
+- `contracts/`: shared language (`PresentTarget`, `GpuTarget`, `AudioTap`, `PadPlan`, `EmulatorPlug`, `ClientInfo`).
+- `emulator_ipc/`: commands to a running emulator.
+- `gpu/`: GPU enumeration and the session GPU choice.
 - `client/`: host-side client metadata and stream adaptation.
 - `console/`: emulator/content/save-profile configuration.
 - `db/`: database-backed persistence APIs.
 - `video/`: present surfaces and outbound video. GStreamer encode commands
   live in `video/gst/` (`archstreamer_gst`).
 - `audio/`: streaming audio taps.
-- `hardware/`: leftover physical adapters (GPU, launch-env application, local pads).
+- `hardware/`: leftover physical adapters (launch-env application, local pads).
 - `lobby/`: pre-session gathering and join/rejoin admission.
 - `session/`: active session plans, runtime state, and lifecycle helpers.
 - `user/`: user identity and user-facing sync behavior.

@@ -295,8 +295,6 @@ if(ARCHSTREAMER_BUILD_HOST)
         src/host/console/game_catalog.cpp
         src/host/console/game_catalog_scanner.cpp
         src/host/console/launch_content.cpp
-        src/host/hardware/gpu_select.cpp
-        src/host/hardware/gpu_selection.cpp
         src/host/host_app.cpp
         src/host/host_app_config.cpp
         src/host/lobby/host_concurrent_lobby.cpp
@@ -312,14 +310,12 @@ if(ARCHSTREAMER_BUILD_HOST)
         src/host/virtual/input_router_demux.cpp
         src/host/virtual/emulator_control_plane.cpp
         src/host/session/active_session_slot.cpp
-        src/host/contracts/process_environment.cpp
         src/host/hardware/launch_environment.cpp
         src/host/console/libretro_core_registry.cpp
         src/host/hardware/local_controller_bridge.cpp
         src/host/virtual/network_input_receiver.cpp
         src/host/hardware/platform_host_pad_match.cpp
         src/host/console/retroarch_config_writer.cpp
-        src/host/console/retroarch_netcmd.cpp
         src/host/console/save_profile.cpp
         src/host/save_manager.cpp
         src/host/console/ps2_memcard.cpp
@@ -352,7 +348,6 @@ if(ARCHSTREAMER_BUILD_HOST)
         src/host/console/switch/ryujinx_startup_watchdog.cpp
         src/host/console/nds_display_layout.cpp
         src/host/console/nds/melonds_user_profile.cpp
-        src/host/console/nds/melonds_ctrl_client.cpp
         src/host/console/nds/melonds_backend.cpp
         src/host/console/switch_save_share.cpp
         src/host/link_coordinator.cpp
@@ -458,11 +453,33 @@ if(ARCHSTREAMER_BUILD_HOST)
         target_link_libraries(archstreamer_pad_access PRIVATE ${CMAKE_DL_LIBS})
     endif()
 
+    # Host libraries, lowest first. Each may link only the ones listed for it in
+    # docs/library-split-plan.md, and has a test below that links nothing else.
+    add_library(archstreamer_contracts
+        src/host/contracts/process_environment.cpp
+    )
+    target_link_libraries(archstreamer_contracts PUBLIC archstreamer_core)
+
+    add_library(archstreamer_emulator_ipc
+        src/host/emulator_ipc/melonds_ctrl_client.cpp
+        src/host/emulator_ipc/retroarch_netcmd.cpp
+    )
+    target_link_libraries(archstreamer_emulator_ipc PUBLIC archstreamer_core)
+
+    add_library(archstreamer_gpu
+        src/host/gpu/gpu_select.cpp
+        src/host/gpu/gpu_selection.cpp
+    )
+    target_link_libraries(archstreamer_gpu PUBLIC archstreamer_contracts)
+
     add_library(archstreamer_host ${ARCHSTREAMER_HOST_SOURCES})
     target_compile_definitions(archstreamer_host PUBLIC ARCHSTREAMER_HAS_HOST=1)
     target_link_libraries(archstreamer_host
         PUBLIC
             archstreamer_core
+            archstreamer_contracts
+            archstreamer_emulator_ipc
+            archstreamer_gpu
             ${ARCHSTREAMER_CADENCE_LINK_TARGET}
         PRIVATE
             archstreamer_controller
@@ -483,11 +500,19 @@ if(ARCHSTREAMER_BUILD_HOST)
         target_link_libraries(switch_launch_guard_test PRIVATE archstreamer_host)
         add_test(NAME switch_launch_guard COMMAND switch_launch_guard_test)
         set_tests_properties(switch_launch_guard PROPERTIES TIMEOUT 30)
+        add_executable(process_environment_test tests/process_environment_test.cpp)
+        target_link_libraries(process_environment_test PRIVATE archstreamer_contracts)
+        add_test(NAME process_environment COMMAND process_environment_test)
+        set_tests_properties(process_environment PROPERTIES TIMEOUT 15)
         add_executable(gpu_selection_test tests/gpu_selection_test.cpp)
-        target_link_libraries(gpu_selection_test PRIVATE archstreamer_host)
+        target_link_libraries(gpu_selection_test PRIVATE archstreamer_gpu)
         add_test(NAME gpu_selection COMMAND gpu_selection_test)
         set_tests_properties(gpu_selection PROPERTIES TIMEOUT 120)
         if(NOT WIN32)
+            add_executable(emulator_ipc_test tests/emulator_ipc_test.cpp)
+            target_link_libraries(emulator_ipc_test PRIVATE archstreamer_emulator_ipc)
+            add_test(NAME emulator_ipc COMMAND emulator_ipc_test)
+            set_tests_properties(emulator_ipc PROPERTIES TIMEOUT 15)
             add_executable(pad_isolation_test tests/pad_isolation_test.cpp)
             target_link_libraries(pad_isolation_test PRIVATE archstreamer_host)
             add_test(NAME pad_isolation COMMAND pad_isolation_test)

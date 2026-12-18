@@ -1,6 +1,6 @@
 #pragma once
 
-#include "host/console/retroarch_netcmd.hpp"
+#include "host/emulator_ipc/retroarch_netcmd.hpp"
 #include "host/session/backend_state.hpp"
 
 #include <cstdint>

@@ -30,10 +30,9 @@ ALLOWED["host"] = set(ALLOWED) | {"controller"}
 RULES = [
     (r"client/(sdl2_)?controller_(backend|manager)", "controller"),
     (r"host/contracts/", "contracts"),
-    (r"host/client/client_info", "contracts"),
     (r"host/video/gst/", "gst"),
-    (r"host/console/(retroarch_netcmd|nds/melonds_ctrl_client)", "emulator_ipc"),
-    (r"host/hardware/gpu_", "gpu"),
+    (r"host/emulator_ipc/", "emulator_ipc"),
+    (r"host/gpu/", "gpu"),
     (r"host/audio/", "audio"),
     (r"host/video/", "video"),
     (r"host/virtual/|host/hardware/platform_host_pad|host/platform/host_pad", "input"),

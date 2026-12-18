@@ -15,7 +15,7 @@
 #include "host/link_cable_backend.hpp"
 #include "host/hardware/local_controller_bridge.hpp"
 #include "host/console/retroarch_config_writer.hpp"
-#include "host/console/retroarch_netcmd.hpp"
+#include "host/emulator_ipc/retroarch_netcmd.hpp"
 #include "host/console/retroarch_resolve.hpp"
 #include "host/db/save_active_sessions.hpp"
 #include "host/db/game_meta_store.hpp"

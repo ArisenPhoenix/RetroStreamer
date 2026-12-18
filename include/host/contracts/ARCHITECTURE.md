@@ -8,8 +8,9 @@ the session plug:
 
 - `present.hpp`: `PresentTarget` — video produces the surface; emulators consume
   display/env; session starts capture from it.
-- `gpu.hpp`: `GpuTarget` — hardware produces the bind; emulators and capture
-  consume indices/name/PRIME. Enumeration stays in `hardware/gpu_select.hpp`.
+- `client_info.hpp`: `ClientInfo` — who a connected client is.
+- `gpu.hpp`: `GpuTarget` — `gpu/` produces the bind; emulators and capture
+  consume indices/name/PRIME. Enumeration stays in `gpu/gpu_select.hpp`.
 - `audio.hpp`: `AudioTap` — audio owns the sink/loopback; emulators and capture
   both read the source name.
 - `seat.hpp`: `PadPlan` — peripherals resolve pads after plug; emulators bind

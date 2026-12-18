@@ -6,7 +6,7 @@ This bucket owns:
 
 - game catalog scanning, repair, and metadata (`GameConfig`);
 - emulator IR knobs (`EmulatorConfig` / `ResolutionSettings`);
-- RetroArch process/config/netcmd helpers (`RetroArchOverrideParams` lives
+- RetroArch process/config helpers (`RetroArchOverrideParams` lives
   with the config writer);
 - content/assets resolution (`launch_content.hpp`);
 - standalone emulator descriptions;

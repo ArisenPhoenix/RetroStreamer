@@ -9,7 +9,7 @@
 #include "host/lobby/host_session_hub.hpp"
 #include "host/pair_form_relay.hpp"
 #include "host/console/retroarch_config_writer.hpp"
-#include "host/console/retroarch_netcmd.hpp"
+#include "host/emulator_ipc/retroarch_netcmd.hpp"
 #include "host/db/save_active_sessions.hpp"
 #include "host/client/stream_adaptation.hpp"
 #include "host/user/user_credentials.hpp"

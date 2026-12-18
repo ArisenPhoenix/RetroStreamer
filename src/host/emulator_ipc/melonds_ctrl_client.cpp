@@ -1,4 +1,4 @@
-#include "host/console/nds/melonds_ctrl_client.hpp"
+#include "host/emulator_ipc/melonds_ctrl_client.hpp"
 
 #include <algorithm>
 #include <chrono>

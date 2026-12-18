@@ -1,6 +1,6 @@
 #include "host/virtual/virtual_keyboard.hpp"
 
-#include "host/console/retroarch_netcmd.hpp"
+#include "host/emulator_ipc/retroarch_netcmd.hpp"
 
 #ifdef _WIN32
 

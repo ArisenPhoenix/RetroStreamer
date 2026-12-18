@@ -1,4 +1,4 @@
-#include "host/console/retroarch_netcmd.hpp"
+#include "host/emulator_ipc/retroarch_netcmd.hpp"
 
 #include "common/platform/default_platform.hpp"
 

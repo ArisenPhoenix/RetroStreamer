@@ -11,4 +11,5 @@ through session. They must stay free of backend implementations.
 - `seat.hpp`: virtual-pad contract (`PadPlan`).
 - `launch.hpp`: combined emulator plug and process environment. GPU/profile
   layers are `ProcessEnvironment` bags, not emulator types.
+- `client_info.hpp`: identity of a connected client (`ClientInfo`).
 - `media.hpp`: legacy combined capture config (video+audio still mixed).

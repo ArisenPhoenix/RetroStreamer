@@ -1,6 +1,6 @@
-#include "host/hardware/gpu_selection.hpp"
+#include "host/gpu/gpu_selection.hpp"
 
-#include "host/hardware/gpu_select.hpp"
+#include "host/gpu/gpu_select.hpp"
 
 #include <iostream>
 #include <string>

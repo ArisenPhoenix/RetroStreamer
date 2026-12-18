@@ -1,9 +1,9 @@
 #ifndef _WIN32
 #include "host/virtual/virtual_keyboard.hpp"
 #include "host/virtual/soft_keyboard_host.hpp"
-#include "host/console/nds/melonds_ctrl_client.hpp"
+#include "host/emulator_ipc/melonds_ctrl_client.hpp"
 
-#include "host/console/retroarch_netcmd.hpp"
+#include "host/emulator_ipc/retroarch_netcmd.hpp"
 
 #include <algorithm>
 #include <cctype>

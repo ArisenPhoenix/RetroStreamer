@@ -1,8 +1,8 @@
 // Regression: when a GPU had no known PCI ids the host told gamescope to composite
 // on a hardcoded RTX 3060, and VirtualGL always used the first EGL device. Every
 // render device must come from the one GPU the session resolved to, or be left unset.
-#include "host/hardware/gpu_select.hpp"
-#include "host/hardware/gpu_selection.hpp"
+#include "host/gpu/gpu_select.hpp"
+#include "host/gpu/gpu_selection.hpp"
 
 #include <iostream>
 #include <string>

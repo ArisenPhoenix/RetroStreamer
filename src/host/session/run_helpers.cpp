@@ -4,7 +4,7 @@
 #include "host/video/capture_platform.hpp"
 #include "host/virtual/input_router.hpp"
 #include "host/hardware/local_controller_bridge.hpp"
-#include "host/console/nds/melonds_ctrl_client.hpp"
+#include "host/emulator_ipc/melonds_ctrl_client.hpp"
 #include "host/hardware/default_host_platform.hpp"
 #include "host/session/backend_state.hpp"
 #include "host/session/launch_types.hpp"

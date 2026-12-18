@@ -1,6 +1,6 @@
 #pragma once
 
-#include "host/client/client_info.hpp"
+#include "host/contracts/client_info.hpp"
 #include "host/save_manager.hpp"
 
 #include <cstdint>

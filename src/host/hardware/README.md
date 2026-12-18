@@ -1,7 +1,6 @@
 # src/host/hardware
 
-Physical host adapter implementation lives here.
+Physical host adapter implementation lives here: assembling the emulator launch
+environment and local controller bridging.
 
-GPU selection, launch-environment application, and local controller bridging
-belong in this directory. Media capture moved to `src/host/video/` and
-`src/host/audio/`.
+GPU selection is in `src/host/gpu/`.

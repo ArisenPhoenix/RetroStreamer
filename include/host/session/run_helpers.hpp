@@ -5,7 +5,7 @@
 #include "host/host_launch_planner.hpp"
 #include "host/contracts/media.hpp"
 #include "host/video/media_server.hpp"
-#include "host/client/client_info.hpp"
+#include "host/contracts/client_info.hpp"
 #include "host/audio/audio_channel.hpp"
 #include "host/session/runtime.hpp"
 #include "host/audio/streaming_audio_sink.hpp"

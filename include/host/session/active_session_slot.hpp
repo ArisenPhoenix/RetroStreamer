@@ -6,7 +6,7 @@
 #include "host/virtual/input_router_demux.hpp"
 #include "host/contracts/launch.hpp"
 #include "host/video/media_server.hpp"
-#include "host/console/nds/melonds_ctrl_client.hpp"
+#include "host/emulator_ipc/melonds_ctrl_client.hpp"
 #include "host/virtual/network_input_receiver.hpp"
 #include "host/console/save_profile.hpp"
 #include "host/console/switch/ryujinx_startup_watchdog.hpp"

@@ -1,7 +1,7 @@
 #include "host/console/nds/melonds_backend.hpp"
 
 #include "host/console/nds/default_melonds_platform.hpp"
-#include "host/console/nds/melonds_ctrl_client.hpp"
+#include "host/emulator_ipc/melonds_ctrl_client.hpp"
 #include "host/console/nds/melonds_user_profile.hpp"
 #include "host/virtual/pad_plan.hpp"
 

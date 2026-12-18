@@ -1,7 +1,7 @@
 #pragma once
 
 #include "common/protocol.hpp"
-#include "host/client/client_info.hpp"
+#include "host/contracts/client_info.hpp"
 #include "host/session/lobby.hpp"
 
 #include <chrono>

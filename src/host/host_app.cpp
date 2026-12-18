@@ -25,7 +25,7 @@
 #ifndef _WIN32
 #include "host/virtual/linux_uinput_isolation.hpp"
 #endif
-#include "host/hardware/gpu_select.hpp"
+#include "host/gpu/gpu_select.hpp"
 #include "host/session/backend_state.hpp"
 #include "host/session/launch_assemble.hpp"
 #include "host/session/launch_types.hpp"

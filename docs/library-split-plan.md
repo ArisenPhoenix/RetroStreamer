@@ -18,8 +18,9 @@ This plan covers the host. Client libraries are covered by section 4 of
 ## Where things stand (2026-12-18)
 
 Already separate: `archstreamer_core`, `archstreamer_controller`,
-`archstreamer_client`, `archstreamer_gst` and its worker,
-`archstreamer_pad_access`, and `runtime_cadence`.
+`archstreamer_client`, `archstreamer_contracts`, `archstreamer_emulator_ipc`,
+`archstreamer_gpu`, `archstreamer_gst` and its worker, `archstreamer_pad_access`,
+and `runtime_cadence`.
 
 The rest is still one target, but nothing in it points the wrong way any more.
 Assigning every host file to one of the libraries below gives no disallowed
@@ -32,10 +33,10 @@ lists. CMake names take the `archstreamer_` prefix.
 
 | Library | Owns | May use | Files | Lines |
 |---|---|---|---|---|
-| `contracts` | The types passed between parts: `GpuTarget`, `PresentTarget`, `AudioTap`, launch environment, client info | none | 8 | 391 |
-| `emulator_ipc` | Talking to a running emulator: RetroArch network commands, melonDS control client | none | 4 | 637 |
+| `contracts` (exists) | The types passed between parts: `GpuTarget`, `PresentTarget`, `AudioTap`, launch environment, client info | none | 8 | 391 |
+| `emulator_ipc` (exists) | Talking to a running emulator: RetroArch network commands, melonDS control client | none | 4 | 637 |
 | `gst` (exists) | GStreamer graphs, encoder choice, worker process | none | 11 | 2,372 |
-| `gpu` | GPU enumeration and the session GPU decision | `contracts` | 5 | 960 |
+| `gpu` (exists) | GPU enumeration and the session GPU decision | `contracts` | 5 | 960 |
 | `audio` | Audio taps and fan-out | `contracts`, `gst` | 10 | 1,721 |
 | `video` | Virtual displays, capture, media server | `contracts`, `gst`, `audio`, `gpu` | 22 | 4,749 |
 | `input` | Virtual pads, keyboard, pad isolation | `contracts`, `controller`, `emulator_ipc` | 32 | 6,489 |
@@ -47,9 +48,10 @@ lists. CMake names take the `archstreamer_` prefix.
 code and is the authority on which file belongs where. Run it with `-v` for
 current line counts.
 
-Files do not have to move folders to change library. A few are owned by a library
-other than the one their path suggests, for example `retroarch_netcmd` under
-`console/` belongs to `emulator_ipc`. Move them when the library is created.
+Each library gets its own folder under `src/host/` and `include/host/` when it is
+created, so a file's path says which library owns it. Until then a few files sit
+in a folder that suggests another owner, such as `save_manager` (catalog) at the
+root of `host/`.
 
 ## Rules
 
@@ -89,10 +91,12 @@ had hidden seven of the ten from the include check.
 
 `check_layers.py` reports zero and runs in CTest as `library_layers`.
 
-### Phase 2: `contracts`, `emulator_ipc`, `gpu`
+### Phase 2: `contracts`, `emulator_ipc`, `gpu` (done)
 
-Small libraries with few dependencies, which settle the CMake pattern for the
-rest. **Done when** `gpu_selection_test` links only `archstreamer_gpu`.
+The GPU files moved from `hardware/` to `gpu/`, the RetroArch and melonDS control
+clients from `console/` to `emulator_ipc/`, and `client_info.hpp` from `client/` to
+`contracts/`. `process_environment_test`, `emulator_ipc_test` and
+`gpu_selection_test` each link only the library they cover.
 
 ### Phase 3: `audio`, then `video`
 

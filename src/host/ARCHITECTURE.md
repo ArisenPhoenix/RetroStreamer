@@ -11,7 +11,9 @@ in child directories:
 - `db/`: persistence stores.
 - `video/`: present surfaces and video capture/encode.
 - `audio/`: streaming audio taps.
-- `hardware/`: GPU, launch-env application, local controller bridge.
+- `emulator_ipc/`: commands to a running emulator.
+- `gpu/`: GPU enumeration and the session GPU choice.
+- `hardware/`: launch-env application, local controller bridge.
 - `lobby/`: client gathering and join/rejoin admission.
 - `session/`: active session lifecycle and runtime ownership.
 - `user/`: user credentials and sync helpers.

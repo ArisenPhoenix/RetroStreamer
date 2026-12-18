@@ -1,7 +1,7 @@
 #include "common/addresses.hpp"
 #include "common/platform/paths.hpp"
 #include "common/platform/process_utils.hpp"
-#include "host/hardware/gpu_select.hpp"
+#include "host/gpu/gpu_select.hpp"
 #include "host/video/gst/gst_video_command.hpp"
 #include "host/video/gstreamer_media_server.hpp"
 #include "host/video/rtp_frame_pace_debug.hpp"

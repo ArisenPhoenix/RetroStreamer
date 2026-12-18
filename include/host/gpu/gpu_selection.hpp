@@ -3,7 +3,7 @@
 #include "host/contracts/gpu.hpp"
 #include "host/contracts/launch.hpp"
 #include "host/contracts/present.hpp"
-#include "host/hardware/gpu_settings.hpp"
+#include "host/gpu/gpu_settings.hpp"
 
 #include <optional>
 #include <string>

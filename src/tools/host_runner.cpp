@@ -3,7 +3,7 @@
 
 #include "common/cli_common.hpp"
 #include "common/remote_host.hpp"
-#include "host/hardware/gpu_select.hpp"
+#include "host/gpu/gpu_select.hpp"
 #include "host/host_app.hpp"
 
 #include <csignal>

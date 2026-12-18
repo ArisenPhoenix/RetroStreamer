@@ -2,7 +2,7 @@
 
 #include "common/platform/paths.hpp"
 #include "host/console/nds_display_layout.hpp"
-#include "host/console/retroarch_netcmd.hpp"
+#include "host/emulator_ipc/retroarch_netcmd.hpp"
 
 #include <algorithm>
 #include <cctype>

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "common/protocol.hpp"
-#include "host/client/client_info.hpp"
+#include "host/contracts/client_info.hpp"
 #include "host/virtual/emulator_control_plane.hpp"
 #include "host/virtual/seat_manager.hpp"
 #include "host/virtual/virtual_gamepad.hpp"

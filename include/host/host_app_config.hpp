@@ -4,7 +4,7 @@
 #include "common/protocol.hpp"
 #include "host/console/emulator_config.hpp"
 #include "host/console/game_config.hpp"
-#include "host/hardware/gpu_settings.hpp"
+#include "host/gpu/gpu_settings.hpp"
 #include "host/virtual/pad_settings.hpp"
 #include "host/video/media_config.hpp"
 

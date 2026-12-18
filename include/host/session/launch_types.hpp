@@ -4,7 +4,7 @@
 #include "host/console/launch_content.hpp"
 #include "host/contracts/launch.hpp"
 #include "host/contracts/present.hpp"
-#include "host/hardware/gpu_selection.hpp"
+#include "host/gpu/gpu_selection.hpp"
 #include "host/host_app_config.hpp"
 #include "host/host_launch_planner.hpp"
 #include "host/video/media_server.hpp"

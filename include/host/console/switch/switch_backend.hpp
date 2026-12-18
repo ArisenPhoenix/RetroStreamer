@@ -1,6 +1,6 @@
 #pragma once
 
-#include "host/hardware/gpu_settings.hpp"
+#include "host/gpu/gpu_settings.hpp"
 #include "host/contracts/gpu.hpp"
 #include "host/contracts/launch.hpp"
 #include "host/virtual/pad_plan.hpp"

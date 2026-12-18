@@ -2,12 +2,12 @@
 
 #include "common/serialization.hpp"
 #include "common/platform/default_platform.hpp"
-#include "host/client/client_info.hpp"
+#include "host/contracts/client_info.hpp"
 #include "host/link_cable_backend.hpp"
 #include "host/link_coordinator.hpp"
 #include "host/virtual/soft_keyboard_host.hpp"
 #include "host/virtual/virtual_gamepad.hpp"
-#include "host/console/retroarch_netcmd.hpp"
+#include "host/emulator_ipc/retroarch_netcmd.hpp"
 #include "host/virtual/seat_manager.hpp"
 
 #include <chrono>

@@ -1,4 +1,4 @@
-#include "host/hardware/gpu_select.hpp"
+#include "host/gpu/gpu_select.hpp"
 #include "common/platform/process_utils.hpp"
 
 #include <algorithm>

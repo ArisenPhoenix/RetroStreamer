@@ -299,7 +299,7 @@ int HostApp::run_direct_session(
     {
         ProcessEnvironment pad_env;
         pad_env.merge_pairs(assets.launch_config.environment);
-        contribute_isolated_pad_environment(pad_env);
+        contribute_isolated_pad_environment(pad_env, &gamepads);
         assets.launch_config.environment = std::move(pad_env.entries);
     }
 #endif

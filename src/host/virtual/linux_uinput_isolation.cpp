@@ -114,9 +114,15 @@ void clear_isolated_pad_nodes_for_paths(const std::vector<std::string>& paths) {
         g_nodes.end());
 }
 
-std::vector<IsolatedPadNode> isolated_pad_nodes() {
+std::vector<IsolatedPadNode> isolated_pad_nodes(const void* owner) {
     std::lock_guard lock(g_mu);
-    return g_nodes;
+    std::vector<IsolatedPadNode> out;
+    for (const auto& node : g_nodes) {
+        if (node.owner == owner) {
+            out.push_back(node);
+        }
+    }
+    return out;
 }
 
 std::string pad_access_library_path() {
@@ -140,8 +146,8 @@ std::string existing_env_value(const ProcessEnvironment& env, const char* key) {
     return {};
 }
 
-void contribute_isolated_pad_environment(ProcessEnvironment& env) {
-    const auto nodes = isolated_pad_nodes();
+void contribute_isolated_pad_environment(ProcessEnvironment& env, const void* owner) {
+    const auto nodes = isolated_pad_nodes(owner);
     if (nodes.empty()) {
         return;
     }
@@ -258,7 +264,10 @@ int hold_input_node_for_session(const std::string& path) {
     }
     int fd = -1;
     for (int attempt = 0; attempt < 50; ++attempt) {
-        fd = open(path.c_str(), O_RDONLY | O_NONBLOCK);
+        // Close-on-exec: unrelated children (gst workers, a sibling slot's
+        // gamescope) must not inherit the grab. The emulator child clears the
+        // flag on the fds named in ARCHSTREAMER_PAD_ACCESS.
+        fd = open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
         if (fd >= 0) {
             break;
         }
@@ -270,7 +279,6 @@ int hold_input_node_for_session(const std::string& path) {
             << std::strerror(errno) << '\n';
         return -1;
     }
-    (void)fcntl(fd, F_SETFD, 0);
     if (path.find("/js") != std::string::npos) {
         return fd;
     }

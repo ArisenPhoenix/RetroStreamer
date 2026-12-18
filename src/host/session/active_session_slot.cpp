@@ -992,7 +992,7 @@ void ActiveSessionSlot::run_session() {
     {
         ProcessEnvironment pad_env;
         pad_env.merge_pairs(launch_config.environment);
-        contribute_isolated_pad_environment(pad_env);
+        contribute_isolated_pad_environment(pad_env, gamepads_.get());
         launch_config.environment = std::move(pad_env.entries);
         if (!pad_env.unset.empty()) {
             launch_config.unset_environment = std::move(pad_env.unset);

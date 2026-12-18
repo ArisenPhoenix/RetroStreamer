@@ -47,7 +47,7 @@ void set_button_bit(int fd, int button) {
     checked_ioctl(fd, UI_SET_KEYBIT, button, "failed to set uinput button bit");
 }
 
-void isolate_created_pad(int uinput_fd) {
+void isolate_created_pad(int uinput_fd, const void* owner) {
     std::vector<std::string> nodes;
     for (int attempt = 0; attempt < 40 && nodes.empty(); ++attempt) {
         nodes = input_dev_nodes_for_uinput(uinput_fd);
@@ -60,7 +60,7 @@ void isolate_created_pad(int uinput_fd) {
         if (event_fd < 0) {
             continue;
         }
-        register_isolated_pad_node(IsolatedPadNode{path, event_fd});
+        register_isolated_pad_node(IsolatedPadNode{path, event_fd, owner});
         (void)hide_input_node_from_desktop(path);
     }
     if (nodes.empty()) {
@@ -158,7 +158,7 @@ void LinuxUinputGamepadBus::plug(RetroArchPort port) {
 
         pad.fd = fd;
         pad.plugged = true;
-        isolate_created_pad(fd);
+        isolate_created_pad(fd, this);
     } catch (...) {
         close(fd);
         throw;

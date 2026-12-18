@@ -8,6 +8,11 @@ control monitoring, media endpoint ownership, reconnect state, and teardown.
 `host_session_hub.cpp` is the list of running sessions, and `live_session_join.cpp`
 handles viewers and reconnecting players joining one.
 
+While a session runs, `control_monitor.cpp` reads its control connections.
+`session_video_controller.cpp` turns heartbeats into stream quality and hands
+clients over to replacement encodes, using the planning in `host/client/`.
+`session_link_requests.cpp` answers link-cable requests.
+
 The session layer is the runtime owner once play starts. It should receive
 validated input from lobby and plug `host/contracts/` types into console, video,
 audio, and virtual helpers. GPU selection returns `GpuTarget`; pad/device

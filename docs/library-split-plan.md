@@ -147,11 +147,15 @@ Done:
   `archstreamer_host` and may include only `host/admin/` and `host/catalog/`, which
   `check_layers.py` now enforces for `src/gui`. `host_admin_test` links only
   `archstreamer_admin`.
+- `control_monitor.cpp` (1,844 lines) is now only the control connections. Stream
+  quality moved to `session/session_video_controller` and
+  `client/session_video_ceiling`, and link requests to
+  `session/session_link_requests`.
 
 Still to do:
 
-- Split the largest files where a clear boundary exists: `control_monitor.cpp`
-  and `active_session_slot.cpp` here, `save_manager.cpp` in catalog, and
+- Split the remaining large files where a clear boundary exists:
+  `active_session_slot.cpp` here, `save_manager.cpp` in catalog, and
   `gstreamer_media_server.cpp` in video.
 
 ## Checks for every phase

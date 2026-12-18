@@ -583,6 +583,7 @@ if(ARCHSTREAMER_BUILD_HOST)
 
     add_library(archstreamer_session
         src/host/client/client_stream_policy.cpp
+        src/host/client/session_video_ceiling.cpp
         src/host/client/stream_adaptation.cpp
         src/host/console/launch_content.cpp
         src/host/db/cadence_resource_lease.cpp
@@ -606,6 +607,8 @@ if(ARCHSTREAMER_BUILD_HOST)
         src/host/session/manager.cpp
         src/host/session/run_helpers.cpp
         src/host/session/runtime.cpp
+        src/host/session/session_link_requests.cpp
+        src/host/session/session_video_controller.cpp
         src/host/session/slot_lease.cpp
         src/host/user/controls_db_sync.cpp
     )

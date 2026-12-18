@@ -164,6 +164,8 @@ struct SessionPlan {
 };
 
 ClientInfo client_info_for(ClientId client_id, const ClientHello& hello);
+/** "client 3 (name)", for log lines. */
+std::string session_client_label(const SessionClientConnection& client);
 std::uint64_t make_udp_session_token();
 SessionClientConnection make_session_client(ClientId client_id, ClientHello hello, TcpStream stream);
 PacketPayload receive_control_payload(TcpStream& stream);

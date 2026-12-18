@@ -44,6 +44,12 @@ ClientInfo client_info_for(ClientId client_id, const ClientHello& hello) {
     return ClientInfo{client_id, make_udp_session_token(), hello.username};
 }
 
+std::string session_client_label(const SessionClientConnection& client) {
+    std::ostringstream out;
+    out << "client " << static_cast<int>(client.info.client_id) << " (" << client.info.username << ")";
+    return out.str();
+}
+
 SessionClientConnection make_session_client(ClientId client_id, ClientHello hello, TcpStream stream) {
     const auto info = client_info_for(client_id, hello);
     return SessionClientConnection{

@@ -5,6 +5,7 @@
 
 #include <SDL.h>
 
+#include <algorithm>
 #include <charconv>
 #include <cstdlib>
 #include <cstdint>
@@ -156,6 +157,16 @@ struct Sdl2ControllerBackend::OpenController {
     }
 };
 
+struct Sdl2ControllerBackend::ControllerProbe {
+    SDL_GameController* controller = nullptr;
+    SDL_JoystickID instance_id = -1;
+    ControllerDevice info;
+
+    ~ControllerProbe() {
+        if (controller != nullptr) SDL_GameControllerClose(controller);
+    }
+};
+
 Sdl2ControllerBackend::Sdl2ControllerBackend() {
     // Without this, some Windows focus/compositor blips stop HID updates and axes snap
     // to center until the next report — same "undo every second" symptom after hotplug.
@@ -169,6 +180,7 @@ Sdl2ControllerBackend::Sdl2ControllerBackend() {
 }
 
 Sdl2ControllerBackend::~Sdl2ControllerBackend() {
+    probes_.clear();
     opened_.clear();
     SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER);
 }
@@ -202,6 +214,7 @@ void Sdl2ControllerBackend::open_selected(const std::vector<std::string>& device
         throw std::runtime_error("client can select at most two controllers");
     }
 
+    probes_.clear();
     opened_.clear();
     opened_.reserve(device_ids.size());
     SDL_PumpEvents();
@@ -279,7 +292,7 @@ void Sdl2ControllerBackend::close_slot(OpenController& slot, const char* reason)
         ". Press a button on your pad to reclaim — no host reconnect needed.");
 }
 
-bool Sdl2ControllerBackend::try_open_slot(OpenController& slot) {
+bool Sdl2ControllerBackend::try_open_slot(OpenController& slot, bool scan_devices) {
     const int count = SDL_NumJoysticks();
     if (count < 0) {
         return false;
@@ -329,7 +342,7 @@ bool Sdl2ControllerBackend::try_open_slot(OpenController& slot) {
     };
 
     // 1) Exact match: same OS device path (USB vs BT siblings share GUID but not path).
-    if (!slot.preferred_path.empty()) {
+    if (scan_devices && !slot.preferred_path.empty()) {
         for (int index = 0; index < count; ++index) {
             if (index_in_use(used, index) || SDL_IsGameController(index) != SDL_TRUE) {
                 continue;
@@ -341,39 +354,79 @@ bool Sdl2ControllerBackend::try_open_slot(OpenController& slot) {
         }
     }
 
-    // 2) Otherwise claim the next free pad that is producing input. Identical-GUID
-    // siblings (two DS4s) stay unbound until the player presses something, and pads
-    // already owned by another local player are skipped via used_instance_ids().
+    // A changed device path can still be identified when exactly one free pad
+    // matches the original controller's nonzero vendor, product and GUID.
+    if (scan_devices && slot.preferred_vendor != 0 && slot.preferred_product != 0 &&
+        !slot.preferred_guid.empty()) {
+        const auto matching_slots = std::count_if(opened_.begin(), opened_.end(), [&](const auto& candidate) {
+            return candidate && !candidate->controller &&
+                candidate->preferred_vendor == slot.preferred_vendor &&
+                candidate->preferred_product == slot.preferred_product &&
+                candidate->preferred_guid == slot.preferred_guid;
+        });
+        int match = -1;
+        int matches = 0;
+        for (int index = 0; index < count; ++index) {
+            if (index_in_use(used, index) || SDL_IsGameController(index) != SDL_TRUE) continue;
+            const auto info = device_at_index(index);
+            if (!is_archstreamer_virtual_device(info) && info.vendor_id == slot.preferred_vendor &&
+                info.product_id == slot.preferred_product && info.guid == slot.preferred_guid) {
+                match = index;
+                ++matches;
+            }
+        }
+        if (matches == 1 && matching_slots == 1 &&
+            claim_index(match, device_at_index(match), "matching device")) return true;
+    }
+
+    // Keep candidates open across polls: SDL cannot reliably report input from a
+    // device that is opened and immediately closed on every retry. A new press
+    // can then claim a free slot even when re-pairing changes the identity.
+    if (scan_devices) {
+        probes_.erase(std::remove_if(probes_.begin(), probes_.end(), [&](const auto& probe) {
+            return !probe || !probe->controller ||
+                SDL_GameControllerGetAttached(probe->controller) != SDL_TRUE ||
+                std::find(used.begin(), used.end(), probe->instance_id) != used.end();
+        }), probes_.end());
+        for (int index = 0; index < count; ++index) {
+            if (index_in_use(used, index) || SDL_IsGameController(index) != SDL_TRUE) {
+                continue;
+            }
+            const auto instance = SDL_JoystickGetDeviceInstanceID(index);
+            if (std::any_of(probes_.begin(), probes_.end(), [&](const auto& probe) {
+                    return probe->instance_id == instance;
+                })) continue;
+            const auto info = device_at_index(index);
+            if (is_archstreamer_virtual_device(info)) {
+                continue;
+            }
+
+            SDL_GameController* probe = SDL_GameControllerOpen(index);
+            if (probe == nullptr) {
+                continue;
+            }
+            if (SDL_GameControllerGetAttached(probe) != SDL_TRUE) {
+                SDL_GameControllerClose(probe);
+                continue;
+            }
+            auto candidate = std::make_unique<ControllerProbe>();
+            candidate->controller = probe;
+            candidate->instance_id = instance;
+            candidate->info = info;
+            probes_.push_back(std::move(candidate));
+        }
+    }
+
     SDL_GameControllerUpdate();
-    for (int index = 0; index < count; ++index) {
-        if (index_in_use(used, index) || SDL_IsGameController(index) != SDL_TRUE) {
-            continue;
-        }
-        const auto info = device_at_index(index);
-        if (is_archstreamer_virtual_device(info)) {
-            continue;
-        }
-
-        SDL_GameController* probe = SDL_GameControllerOpen(index);
-        if (probe == nullptr) {
-            continue;
-        }
-        if (SDL_GameControllerGetAttached(probe) != SDL_TRUE) {
-            SDL_GameControllerClose(probe);
-            continue;
-        }
-        const bool active = controller_has_activity(probe);
-        if (!active) {
-            SDL_GameControllerClose(probe);
-            continue;
-        }
-
-        // Transfer the already-open handle into the slot (avoid double-open).
-        slot.controller = probe;
-        slot.instance_id = -1;
-        if (SDL_Joystick* joystick = SDL_GameControllerGetJoystick(probe); joystick != nullptr) {
-            slot.instance_id = SDL_JoystickInstanceID(joystick);
-        }
+    for (auto it = probes_.begin(); it != probes_.end(); ++it) {
+        auto& probe = **it;
+        if (std::find(used.begin(), used.end(), probe.instance_id) != used.end() ||
+            SDL_GameControllerGetAttached(probe.controller) != SDL_TRUE ||
+            !controller_has_activity(probe.controller)) continue;
+        const auto info = probe.info;
+        slot.controller = std::exchange(probe.controller, nullptr);
+        slot.instance_id = probe.instance_id;
+        probes_.erase(it);
         slot.preferred_guid = info.guid;
         slot.preferred_path = info.path;
         slot.preferred_name = info.name;
@@ -458,17 +511,18 @@ void Sdl2ControllerBackend::refresh_hotplug() {
         return;
     }
 
-    if (now < next_reopen_attempt_) {
-        return;
-    }
-    next_reopen_attempt_ = now + kReopenBackoff;
+    const bool scan_devices = now >= next_reopen_attempt_;
+    if (scan_devices) next_reopen_attempt_ = now + kReopenBackoff;
 
     for (auto& opened : opened_) {
         if (!opened || opened->controller != nullptr) {
             continue;
         }
-        try_open_slot(*opened);
+        try_open_slot(*opened, scan_devices);
     }
+    if (std::none_of(opened_.begin(), opened_.end(), [](const auto& slot) {
+            return slot && slot->controller == nullptr;
+        })) probes_.clear();
 }
 
 std::optional<ControllerState> Sdl2ControllerBackend::poll(LocalPlayerIndex local_player) {

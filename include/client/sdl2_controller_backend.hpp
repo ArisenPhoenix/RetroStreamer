@@ -35,14 +35,16 @@ public:
 
 private:
     struct OpenController;
+    struct ControllerProbe;
 
     void refresh_hotplug();
     void close_slot(OpenController& slot, const char* reason);
-    bool try_open_slot(OpenController& slot);
+    bool try_open_slot(OpenController& slot, bool scan_devices);
     void push_hotplug_status(std::string message);
     std::vector<std::int32_t> used_instance_ids() const;
 
     std::vector<std::unique_ptr<OpenController>> opened_;
+    std::vector<std::unique_ptr<ControllerProbe>> probes_;
     std::uint32_t next_sequence_ = 1;
     std::chrono::steady_clock::time_point next_reopen_attempt_{};
     mutable std::mutex status_mutex_;

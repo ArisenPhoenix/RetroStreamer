@@ -219,6 +219,14 @@ else()
     message(FATAL_ERROR "Unsupported ARCHSTREAMER_CONTROLLER_BACKEND: ${ARCHSTREAMER_CONTROLLER_BACKEND}")
 endif()
 
+if(ARCHSTREAMER_BUILD_TESTS)
+    enable_testing()
+    add_executable(controller_hotplug_test tests/controller_hotplug_test.cpp)
+    target_link_libraries(controller_hotplug_test PRIVATE archstreamer_controller)
+    add_test(NAME controller_hotplug COMMAND controller_hotplug_test)
+    set_tests_properties(controller_hotplug PROPERTIES TIMEOUT 15)
+endif()
+
 add_library(archstreamer_client
     src/client/catalog_cache.cpp
     src/client/catalog_blocks_cache.cpp

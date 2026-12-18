@@ -6,7 +6,7 @@
 #include "host/db/cadence_session_events.hpp"
 #include "host/client/client_stream_policy.hpp"
 #include "host/user/controls_db_sync.hpp"
-#include "host/lobby/host_session_hub.hpp"
+#include "host/session/host_session_hub.hpp"
 #include "host/pair_form_relay.hpp"
 #include "host/emulators/retroarch_config_writer.hpp"
 #include "host/emulator_ipc/retroarch_netcmd.hpp"

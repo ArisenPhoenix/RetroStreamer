@@ -21,11 +21,11 @@ Already separate: `archstreamer_core`, `archstreamer_controller`,
 `archstreamer_client`, `archstreamer_contracts`, `archstreamer_emulator_ipc`,
 `archstreamer_gpu`, `archstreamer_audio`, `archstreamer_video`, `archstreamer_gst`
 and its worker, `archstreamer_input`, `archstreamer_emulators`,
-`archstreamer_catalog`, `archstreamer_pad_access`, and `runtime_cadence`.
+`archstreamer_catalog`, `archstreamer_session`, `archstreamer_lobby`,
+`archstreamer_pad_access`, and `runtime_cadence`.
 
-What is left in `archstreamer_host` is sessions, lobby, control connections and
-startup, about 15,000 lines. It depends on every library above and none of them
-depends on it.
+`archstreamer_host` is now only `host_app`, which puts the parts together at
+startup. `archstreamer_session` is the largest library, about 13,600 lines.
 
 ## Target libraries
 
@@ -43,7 +43,9 @@ lists. CMake names take the `archstreamer_` prefix.
 | `input` (exists) | Virtual pads, keyboard, pad isolation | `contracts`, `controller`, `emulator_ipc` | 32 | 6,489 |
 | `emulators` (exists) | Emulator backends, config writers, process launch | `contracts`, `gpu`, `input`, `emulator_ipc` | 86 | 11,112 |
 | `catalog` (exists) | Game catalog, game metadata, saves, user credentials | `contracts`, `emulators` | 17 | 7,232 |
-| `host` | Sessions, lobby, control connection, startup | everything above | 70 | 15,408 |
+| `session` (exists) | Running sessions, joining and reconnecting, launch assembly, stores | everything above | 64 | 13,623 |
+| `lobby` (exists) | Accepting control connections, gathering clients | everything above | 6 | 892 |
+| `host` (exists) | Startup | everything above | 2 | 735 |
 
 [scripts/check_layers.py](../scripts/check_layers.py) holds the same table in
 code and is the authority on which file belongs where. Run it with `-v` for
@@ -51,7 +53,7 @@ current line counts.
 
 Each library gets its own folder under `src/host/` and `include/host/` when it is
 created, so a file's path says which library owns it. Folders without a library of
-their own belong to `host`.
+their own belong to `session`.
 
 ## Rules
 
@@ -129,13 +131,20 @@ The catalog, game metadata, save and credential files moved to `catalog/`. Only
 paths and includes changed. `game_catalog_probe`, `asset_probe`,
 `steam_art_import` and `catalog_repair` link only `archstreamer_catalog`.
 
-### Phase 6: what remains in `host`
+### Phase 6: what remains in `host` (in progress)
 
-Session and lobby include each other, and the startup code and session do too, so
-they stay together until the earlier phases are finished. Then:
+Done:
 
-- Break the session and lobby cycle, and decide whether lobby becomes a library.
-- Stop `cadence_resource_lease` from taking the whole `HostAppConfig`.
+- Lobby and session no longer include each other. The registry of running sessions
+  and the join and reconnect code moved to `session/`, accepting a connection is
+  `lobby/control_accept`, and each is its own library. `control_accept_test` links
+  only `archstreamer_lobby`; the two older lobby tests and
+  `launch_environment_test` link only `archstreamer_session` and the client.
+- Removed `poll_active_session_joins`, which nothing called.
+- `cadence_resource_lease` takes `MediaConfig` instead of the whole `HostAppConfig`.
+
+Still to do:
+
 - Give the GUI a narrow host interface. It currently includes about 16 host
   headers directly.
 - Split the largest files where a clear boundary exists: `control_monitor.cpp`

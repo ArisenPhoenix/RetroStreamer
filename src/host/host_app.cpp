@@ -16,7 +16,7 @@
 #include "host/audio/streaming_audio_sink.hpp"
 #include "host/video/capture_launch_environment.hpp"
 #include "host/host_launch_planner.hpp"
-#include "host/lobby/host_session_helpers.hpp"
+#include "host/session/live_session_join.hpp"
 #include "host/input/input_router.hpp"
 #include "host/input/virtual_keyboard.hpp"
 #include "host/hardware/local_controller_bridge.hpp"
@@ -230,7 +230,7 @@ int HostApp::run_direct_session(
     // Windows captures the desktop/HWND via d3d11screencapturesrc (no gamescope).
     auto cadence = open_direct_cadence_session(launch_plan, config);
     auto lease = cadence.tracker.leases();
-    lease.set_pools(cadence_resource_pools_from(config));
+    lease.set_pools(cadence_resource_pools_from(config.media));
     auto launch_env = prepare_direct_launch_environment(
         config,
         assets.launch_config,

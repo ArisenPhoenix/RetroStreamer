@@ -1,7 +1,7 @@
 #pragma once
 
 #include "archstreamer/runtime_cadence/types.hpp"
-#include "host/host_app_config.hpp"
+#include "host/video/media_config.hpp"
 
 #include <cstdint>
 #include <string>
@@ -25,7 +25,7 @@ struct CadenceResourcePools {
     int max_candidates = 32;
 };
 
-CadenceResourcePools cadence_resource_pools_from(const HostAppConfig& config);
+CadenceResourcePools cadence_resource_pools_from(const MediaConfig& media);
 
 struct SessionResourceNeed {
     bool slot_lock = true;
@@ -100,6 +100,6 @@ SessionResourceGrant allocate_session_resources(
     CadenceResourceLease& lease,
     const SessionResourceNeed& need);
 
-void apply_session_resource_grant(HostAppConfig& config, const SessionResourceGrant& grant);
+void apply_session_resource_grant(MediaConfig& media, const SessionResourceGrant& grant);
 
 } // namespace archstreamer

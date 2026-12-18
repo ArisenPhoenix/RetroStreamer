@@ -2,7 +2,7 @@
 
 #include "host/emulators/emulator_orphan_reaper.hpp"
 #include "host/host_launch_planner.hpp"
-#include "host/lobby/host_session_helpers.hpp"
+#include "host/session/live_session_join.hpp"
 #include "host/session/lobby.hpp"
 #include "host/session/slot_lease.hpp"
 

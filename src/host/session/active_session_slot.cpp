@@ -10,7 +10,7 @@
 #include "host/client/client_stream_policy.hpp"
 #include "host/catalog/game_catalog.hpp"
 #include "host/host_launch_planner.hpp"
-#include "host/lobby/host_session_helpers.hpp"
+#include "host/session/live_session_join.hpp"
 #include "host/contracts/launch.hpp"
 #include "host/link_cable_backend.hpp"
 #include "host/hardware/local_controller_bridge.hpp"
@@ -571,7 +571,7 @@ void ActiveSessionSlot::drain_pending_joins() {
                 throw std::runtime_error("media server unavailable for pending join");
             }
 
-            // Same control handshake as a fresh lobby join / poll_active_session_joins:
+            // Same control handshake as a fresh lobby join:
             // Welcome → Seats → Ready → MediaEndpoint → SessionStarting.
             // Skipping Welcome left Android (and any ClientHello waiter) hanging on an
             // open TCP with no heartbeats until the reconnect seat timed out.
@@ -786,14 +786,14 @@ void ActiveSessionSlot::run_session() {
     }
 
     auto lease = cadence_tracker_.leases();
-    lease.set_pools(cadence_resource_pools_from(config));
+    lease.set_pools(cadence_resource_pools_from(config.media));
     const bool want_pulse = config.media.audio.enabled && should_use_slot_streaming_sink(config.media.audio.source);
     const auto grant = allocate_session_resources(
         lease,
         SessionResourceNeed{
             .pulse = want_pulse,
         });
-    apply_session_resource_grant(config, grant);
+    apply_session_resource_grant(config.media, grant);
     plan.control.retroarch_netcmd_port = grant.netcmd_port;
 
     if (want_pulse) {

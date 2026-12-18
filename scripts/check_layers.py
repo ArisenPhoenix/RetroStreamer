@@ -24,7 +24,8 @@ ALLOWED = {
     "emulators": {"contracts", "gpu", "input", "emulator_ipc"},
     "catalog": {"contracts", "emulators"},
 }
-ALLOWED["host"] = set(ALLOWED) | {"controller"}
+for _top in ("session", "lobby", "host"):
+    ALLOWED[_top] = set(ALLOWED) | {"controller"}
 
 # First match wins. Paths are relative to src/ or include/.
 RULES = [
@@ -38,7 +39,10 @@ RULES = [
     (r"host/input/", "input"),
     (r"host/emulators/", "emulators"),
     (r"host/catalog/", "catalog"),
-    (r"host/", "host"),
+    (r"host/lobby/", "lobby"),
+    (r"host/host_app\.", "host"),
+    # Sessions plus the stores, stream policy and launch code only they need.
+    (r"host/", "session"),
 ]
 
 

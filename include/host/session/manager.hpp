@@ -4,7 +4,7 @@
 #include "host/session/active_session_slot.hpp"
 #include "host/catalog/game_catalog.hpp"
 #include "host/host_app_config.hpp"
-#include "host/lobby/host_session_hub.hpp"
+#include "host/session/host_session_hub.hpp"
 #include "host/input/input_router_demux.hpp"
 #include "host/session/types.hpp"
 #include "host/audio/streaming_audio_sink.hpp"

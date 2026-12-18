@@ -5,7 +5,7 @@
 #include "common/participant_role.hpp"
 #include "host/db/cadence_resource_lease.hpp"
 #include "host/db/cadence_session_events.hpp"
-#include "host/lobby/host_session_helpers.hpp"
+#include "host/session/live_session_join.hpp"
 #include "host/input/input_router.hpp"
 #include "host/contracts/launch.hpp"
 #include "host/emulators/nds/melonds_backend.hpp"
@@ -207,9 +207,9 @@ DirectCadenceSession open_direct_cadence_session(
         throw std::runtime_error("cadence unavailable; cannot allocate session resources");
     }
     auto lease = opened.tracker.leases();
-    lease.set_pools(cadence_resource_pools_from(config));
+    lease.set_pools(cadence_resource_pools_from(config.media));
     opened.grant = allocate_session_resources(lease, SessionResourceNeed{});
-    apply_session_resource_grant(config, opened.grant);
+    apply_session_resource_grant(config.media, opened.grant);
     return opened;
 }
 

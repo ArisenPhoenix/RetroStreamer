@@ -1,6 +1,7 @@
 # include/host/lobby Architecture
 
-`include/host/lobby/` defines pre-session coordination.
+Public headers of `archstreamer_lobby`, the pre-session coordination. It may use
+`session` and everything below it; nothing in `session` may include it.
 
 The lobby receives client hellos/configuration, validates join intent, tracks
 when enough players are present, handles join/rejoin admission, and hands a

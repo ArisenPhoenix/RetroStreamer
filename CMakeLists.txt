@@ -326,51 +326,6 @@ set(ARCHSTREAMER_INSTALL_TARGETS
 )
 
 if(ARCHSTREAMER_BUILD_HOST)
-    set(ARCHSTREAMER_HOST_SOURCES
-        src/host/console/launch_content.cpp
-        src/host/host_app.cpp
-        src/host/host_app_config.cpp
-        src/host/lobby/host_concurrent_lobby.cpp
-        src/host/session/direct_session_launch.cpp
-        src/host/session/backend_state.cpp
-        src/host/session/launch_types.cpp
-        src/host/lobby/lobby.cpp
-        src/host/session/manager.cpp
-        src/host/host_launch_planner.cpp
-        src/host/lobby/host_session_helpers.cpp
-        src/host/lobby/host_session_hub.cpp
-        src/host/session/active_session_slot.cpp
-        src/host/hardware/launch_environment.cpp
-        src/host/hardware/local_controller_bridge.cpp
-        src/host/db/save_active_sessions.cpp
-        src/host/db/user_controls_db.cpp
-        src/host/user/controls_db_sync.cpp
-        src/host/pair_form_relay.cpp
-        src/host/link_coordinator.cpp
-        src/host/link_cable_backend.cpp
-        src/host/client/client_stream_policy.cpp
-        src/host/session/control_monitor.cpp
-        src/host/client/stream_adaptation.cpp
-        src/host/db/cadence_session_events.cpp
-        src/host/db/cadence_session_tracker.cpp
-        src/host/db/cadence_resource_lease.cpp
-        src/host/session/emulator_backend.cpp
-        src/host/session/launch_assemble.cpp
-        src/host/session/run_helpers.cpp
-        src/host/session/lobby.cpp
-        src/host/session/runtime.cpp
-        src/host/session/slot_lease.cpp
-    )
-    if(WIN32)
-        list(APPEND ARCHSTREAMER_HOST_SOURCES
-            src/host/session/windows_session_slot_lease.cpp
-        )
-    else()
-        list(APPEND ARCHSTREAMER_HOST_SOURCES
-            src/host/session/posix_session_slot_lease.cpp
-        )
-    endif()
-
     if(NOT WIN32 AND ARCHSTREAMER_HAS_GST_LIBS)
         find_package(Threads REQUIRED)
         add_library(archstreamer_gst
@@ -594,11 +549,49 @@ if(ARCHSTREAMER_BUILD_HOST)
             ${ARCHSTREAMER_SQLITE_TARGET}
     )
 
-    add_library(archstreamer_host ${ARCHSTREAMER_HOST_SOURCES})
-    target_compile_definitions(archstreamer_host PUBLIC ARCHSTREAMER_HAS_HOST=1)
-    target_link_libraries(archstreamer_host
+    add_library(archstreamer_session
+        src/host/client/client_stream_policy.cpp
+        src/host/client/stream_adaptation.cpp
+        src/host/console/launch_content.cpp
+        src/host/db/cadence_resource_lease.cpp
+        src/host/db/cadence_session_events.cpp
+        src/host/db/cadence_session_tracker.cpp
+        src/host/db/save_active_sessions.cpp
+        src/host/db/user_controls_db.cpp
+        src/host/hardware/launch_environment.cpp
+        src/host/hardware/local_controller_bridge.cpp
+        src/host/host_app_config.cpp
+        src/host/host_launch_planner.cpp
+        src/host/link_cable_backend.cpp
+        src/host/link_coordinator.cpp
+        src/host/pair_form_relay.cpp
+        src/host/session/active_session_slot.cpp
+        src/host/session/backend_state.cpp
+        src/host/session/control_monitor.cpp
+        src/host/session/direct_session_launch.cpp
+        src/host/session/emulator_backend.cpp
+        src/host/session/host_session_hub.cpp
+        src/host/session/launch_assemble.cpp
+        src/host/session/launch_types.cpp
+        src/host/session/live_session_join.cpp
+        src/host/session/lobby.cpp
+        src/host/session/manager.cpp
+        src/host/session/run_helpers.cpp
+        src/host/session/runtime.cpp
+        src/host/session/slot_lease.cpp
+        src/host/user/controls_db_sync.cpp
+    )
+    if(WIN32)
+        target_sources(archstreamer_session PRIVATE
+            src/host/session/windows_session_slot_lease.cpp
+        )
+    else()
+        target_sources(archstreamer_session PRIVATE
+            src/host/session/posix_session_slot_lease.cpp
+        )
+    endif()
+    target_link_libraries(archstreamer_session
         PUBLIC
-            archstreamer_core
             archstreamer_audio
             archstreamer_catalog
             archstreamer_contracts
@@ -613,14 +606,37 @@ if(ARCHSTREAMER_BUILD_HOST)
             ${ARCHSTREAMER_SQLITE_TARGET}
     )
 
+    add_library(archstreamer_lobby
+        src/host/lobby/control_accept.cpp
+        src/host/lobby/host_concurrent_lobby.cpp
+        src/host/lobby/lobby.cpp
+    )
+    target_link_libraries(archstreamer_lobby PUBLIC archstreamer_session)
+
+    # Startup: the one place that puts the parts together.
+    add_library(archstreamer_host
+        src/host/host_app.cpp
+    )
+    target_compile_definitions(archstreamer_host PUBLIC ARCHSTREAMER_HAS_HOST=1)
+    target_link_libraries(archstreamer_host
+        PUBLIC
+            archstreamer_lobby
+        PRIVATE
+            archstreamer_controller
+    )
+
     if(ARCHSTREAMER_BUILD_TESTS)
         enable_testing()
         add_executable(lobby_rejection_test tests/lobby_rejection_test.cpp)
-        target_link_libraries(lobby_rejection_test PRIVATE archstreamer_host archstreamer_client)
+        target_link_libraries(lobby_rejection_test PRIVATE archstreamer_session archstreamer_client)
         add_test(NAME lobby_rejection COMMAND lobby_rejection_test)
         set_tests_properties(lobby_rejection PROPERTIES TIMEOUT 15)
+        add_executable(control_accept_test tests/control_accept_test.cpp)
+        target_link_libraries(control_accept_test PRIVATE archstreamer_lobby)
+        add_test(NAME control_accept COMMAND control_accept_test)
+        set_tests_properties(control_accept PROPERTIES TIMEOUT 15)
         add_executable(lobby_cancellation_test tests/lobby_cancellation_test.cpp)
-        target_link_libraries(lobby_cancellation_test PRIVATE archstreamer_host archstreamer_client)
+        target_link_libraries(lobby_cancellation_test PRIVATE archstreamer_session archstreamer_client)
         add_test(NAME lobby_cancellation COMMAND lobby_cancellation_test)
         set_tests_properties(lobby_cancellation PROPERTIES TIMEOUT 15)
         add_executable(switch_launch_guard_test tests/switch_launch_guard_test.cpp)
@@ -651,7 +667,7 @@ if(ARCHSTREAMER_BUILD_HOST)
                 set_tests_properties(video_encoder_fallback PROPERTIES TIMEOUT 60)
             endif()
             add_executable(launch_environment_test tests/launch_environment_test.cpp)
-            target_link_libraries(launch_environment_test PRIVATE archstreamer_host)
+            target_link_libraries(launch_environment_test PRIVATE archstreamer_session)
             add_test(NAME launch_environment COMMAND launch_environment_test)
             set_tests_properties(launch_environment PROPERTIES TIMEOUT 15)
             add_executable(pad_isolation_test tests/pad_isolation_test.cpp)

@@ -1,5 +1,7 @@
 # src/host/hardware Architecture
 
+Part of `archstreamer_session`.
+
 `src/host/hardware/` implements physical-host adapters that do not belong to
 video, audio, or peripherals.
 

@@ -2,8 +2,7 @@
 
 Lobby coordination headers live here.
 
-This directory owns pre-launch client gathering, concurrent lobby management,
-session hub behavior, and helpers that decide when a join request can become a
-session participant.
+This directory owns accepting control connections, pre-launch client gathering
+and concurrent lobby management.
 
 Active gameplay runtime state belongs under `include/host/session/`.

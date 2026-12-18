@@ -1,7 +1,7 @@
-#include "host/lobby/host_session_hub.hpp"
+#include "host/session/host_session_hub.hpp"
 
 #include "host/session/active_session_slot.hpp"
-#include "host/lobby/host_session_helpers.hpp"
+#include "host/session/live_session_join.hpp"
 #include "host/emulator_ipc/melonds_ctrl_client.hpp"
 #include "host/emulators/nds/melonds_user_profile.hpp"
 #include "host/emulator_ipc/retroarch_netcmd.hpp"

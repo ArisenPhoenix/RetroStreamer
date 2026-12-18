@@ -1,6 +1,9 @@
 # include/host/session Architecture
 
-`include/host/session/` defines active gameplay session architecture.
+Public headers of `archstreamer_session`. The library also builds the folders only
+sessions need: `client/`, `console/`, `db/`, `hardware/` and `user/`, and the launch
+planner, link and pairing files at the root of `host/`. It must not include
+`lobby/` or `host_app.hpp`.
 
 This bucket owns:
 
@@ -8,6 +11,7 @@ This bucket owns:
 - active slot runtime and cleanup;
 - backend preparation and emulator lifecycle interfaces;
 - control monitoring and heartbeat handling;
+- the registry of running sessions, and joining or reconnecting to one;
 - reusable session state types.
 
 It should receive validated lobby output and prepared host configuration, then

@@ -102,11 +102,11 @@ std::vector<std::string> prefer_then_scan(int preferred, int count, MakeName&& m
 
 } // namespace
 
-CadenceResourcePools cadence_resource_pools_from(const HostAppConfig& config) {
+CadenceResourcePools cadence_resource_pools_from(const MediaConfig& media) {
     CadenceResourcePools pools;
-    pools.capture_display_base = parse_display_number(config.media.video.virtual_display);
-    pools.video_port_base = config.media.video.port;
-    pools.audio_port_base = config.media.audio.port;
+    pools.capture_display_base = parse_display_number(media.video.virtual_display);
+    pools.video_port_base = media.video.port;
+    pools.audio_port_base = media.audio.port;
     pools.netcmd_port_base = DefaultRetroArchNetcmdPort;
     return pools;
 }
@@ -338,15 +338,15 @@ SessionResourceGrant allocate_session_resources(
     return grant;
 }
 
-void apply_session_resource_grant(HostAppConfig& config, const SessionResourceGrant& grant) {
+void apply_session_resource_grant(MediaConfig& media, const SessionResourceGrant& grant) {
     if (!grant.capture_display.empty()) {
-        config.media.video.virtual_display = grant.capture_display;
+        media.video.virtual_display = grant.capture_display;
     }
     if (grant.video_port != 0) {
-        config.media.video.port = grant.video_port;
+        media.video.port = grant.video_port;
     }
     if (grant.audio_port != 0) {
-        config.media.audio.port = grant.audio_port;
+        media.audio.port = grant.audio_port;
     }
 }
 

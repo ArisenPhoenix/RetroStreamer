@@ -32,6 +32,7 @@ boundaries where practical.
 - [src/tools](src/tools/ARCHITECTURE.md): executable entry points and probes.
 - [branding](branding/ARCHITECTURE.md): packaged visual/application identity assets.
 - [docs](docs/ARCHITECTURE.md): durable design and behavior notes.
+  The [host library split plan](docs/library-split-plan.md) sets library boundaries and order.
 - [mobile](mobile/ARCHITECTURE.md): Android client architecture.
 - [mobile/android](mobile/android/ARCHITECTURE.md): Android app module and package layout.
 - [runtime_cadence](runtime_cadence/ARCHITECTURE.md): sidecar state service.

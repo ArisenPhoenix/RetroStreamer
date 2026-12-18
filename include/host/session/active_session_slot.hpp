@@ -147,6 +147,14 @@ private:
         std::optional<std::string>& session_end_reason,
         const RelaunchContext& relaunch_ctx);
 
+    /**
+     * Add this slot's audio identity and held pads to the emulator environment.
+     * Needed before every start: building the launch env replaces the old one.
+     */
+    void apply_slot_child_environment(RetroArchLaunchConfig& launch_config) const;
+    /** Point audio tracking and the cadence record at the restarted emulator. */
+    void adopt_relaunched_emulator();
+
     RetroArchOverrideParams make_relaunch_override_params(
         RetroArchPort players,
         const std::filesystem::path& core_path,

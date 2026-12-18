@@ -238,6 +238,37 @@ std::optional<GbaNetplayRelaunchRequest> ActiveSessionSlot::consume_gba_netplay_
     return request;
 }
 
+void ActiveSessionSlot::apply_slot_child_environment(RetroArchLaunchConfig& launch_config) const {
+    ProcessEnvironment env;
+    env.merge_pairs(launch_config.environment);
+    for (const auto& key : launch_config.unset_environment) {
+        env.add_unset(key);
+    }
+    // Channel owns the authoritative Pulse identity for this slot.
+    if (audio_channel_ != nullptr) {
+        env.merge(audio_channel_->launch_env());
+    }
+#ifndef _WIN32
+    // The host holds an exclusive grab on this slot's pads. Without the inherited
+    // fds the emulator opens the nodes itself and never sees a button press.
+    contribute_isolated_pad_environment(env, gamepads_.get());
+#endif
+    launch_config.environment = std::move(env.entries);
+    launch_config.unset_environment = std::move(env.unset);
+}
+
+void ActiveSessionSlot::adopt_relaunched_emulator() {
+    const auto pid = session_runtime_->emulator().process_id();
+    if (!pid.has_value()) {
+        return;
+    }
+    cadence_tracker_.claim_emulator_pid(*pid);
+    if (audio_channel_ != nullptr && slot_config_.media.audio.enabled) {
+        audio_channel_->set_emulator_pid(*pid);
+        park_session_game_audio(audio_channel_.get());
+    }
+}
+
 RetroArchOverrideParams ActiveSessionSlot::make_relaunch_override_params(
     RetroArchPort players,
     const std::filesystem::path& core_path,
@@ -331,10 +362,12 @@ std::optional<std::string> ActiveSessionSlot::handle_gb_link_relaunch(const Rela
             relaunch_config.core_path,
             ctx),
         *ctx.launch_env_request);
+    apply_slot_child_environment(relaunch_config);
     session_runtime_->start_emulator();
     if (!wait_emulator_running(*session_runtime_)) {
         return "link cable relaunch failed (RetroArch exited immediately)";
     }
+    adopt_relaunched_emulator();
     send_retroarch_netcmd(
         "SHOW_MSG Link cable active — Cable Club",
         plan.control.retroarch_netcmd_port);
@@ -388,10 +421,12 @@ std::optional<std::string> ActiveSessionSlot::handle_gba_netplay_relaunch(const 
             relaunch_config.core_path,
             ctx),
         *ctx.launch_env_request);
+    apply_slot_child_environment(relaunch_config);
     session_runtime_->start_emulator();
     if (!wait_emulator_running(*session_runtime_, 20)) {
         return "GBA netplay relaunch failed (RetroArch exited immediately)";
     }
+    adopt_relaunched_emulator();
     send_retroarch_netcmd(
         gba->is_host
             ? "SHOW_MSG GBA cable host ready — Cable Club"
@@ -977,28 +1012,7 @@ void ActiveSessionSlot::run_session() {
         launch_env.session.gpu.resolved_gpu,
         launch_env.session.request);
 
-    // Channel owns the authoritative Pulse identity for this slot.
-    if (audio_channel_ != nullptr) {
-        ProcessEnvironment env;
-        env.merge_pairs(launch_config.environment);
-        for (const auto& key : launch_config.unset_environment) {
-            env.add_unset(key);
-        }
-        env.merge(audio_channel_->launch_env());
-        launch_config.environment = std::move(env.entries);
-        launch_config.unset_environment = std::move(env.unset);
-    }
-#ifndef _WIN32
-    {
-        ProcessEnvironment pad_env;
-        pad_env.merge_pairs(launch_config.environment);
-        contribute_isolated_pad_environment(pad_env, gamepads_.get());
-        launch_config.environment = std::move(pad_env.entries);
-        if (!pad_env.unset.empty()) {
-            launch_config.unset_environment = std::move(pad_env.unset);
-        }
-    }
-#endif
+    apply_slot_child_environment(launch_config);
 
     if (config.media.audio.enabled) {
         park_session_game_audio(audio_channel_.get());

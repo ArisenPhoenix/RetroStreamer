@@ -277,7 +277,9 @@ RyujinxUserProfile RyujinxUserProfileService::prepare(
     std::filesystem::create_directories(save_profile.user_directory / "switch" / "addons");
 
     SwitchSystemDefaults::ensure();
-    switch_copy_key_files(SwitchSystemDefaults::keys_directory(), profile.keys_directory);
+    if (switch_sync_key_files(SwitchSystemDefaults::keys_directory(), profile.keys_directory)) {
+        std::cout << "Ryujinx keys: updated " << profile.keys_directory << " from managed keys\n";
+    }
     if (!std::filesystem::is_regular_file(profile.keys_directory / "prod.keys")) {
         switch_copy_key_files(SwitchPaths::ryujinx_runtime_root() / "keys", profile.keys_directory);
     }

@@ -342,6 +342,8 @@ if(ARCHSTREAMER_BUILD_HOST)
         src/host/console/switch/yuzu_backend.cpp
         src/host/console/switch/switch_runtime.cpp
         src/host/console/switch/ryujinx_title_updates.cpp
+        src/host/console/switch/switch_content_format.cpp
+        src/host/console/switch/ryujinx_startup_watchdog.cpp
         src/host/console/nds_display_layout.cpp
         src/host/console/nds/melonds_user_profile.cpp
         src/host/console/nds/melonds_ctrl_client.cpp
@@ -467,6 +469,10 @@ if(ARCHSTREAMER_BUILD_HOST)
         target_link_libraries(lobby_cancellation_test PRIVATE archstreamer_host archstreamer_client)
         add_test(NAME lobby_cancellation COMMAND lobby_cancellation_test)
         set_tests_properties(lobby_cancellation PROPERTIES TIMEOUT 15)
+        add_executable(switch_launch_guard_test tests/switch_launch_guard_test.cpp)
+        target_link_libraries(switch_launch_guard_test PRIVATE archstreamer_host)
+        add_test(NAME switch_launch_guard COMMAND switch_launch_guard_test)
+        set_tests_properties(switch_launch_guard PROPERTIES TIMEOUT 30)
         if(NOT WIN32)
             add_executable(pad_isolation_test tests/pad_isolation_test.cpp)
             target_link_libraries(pad_isolation_test PRIVATE archstreamer_host)

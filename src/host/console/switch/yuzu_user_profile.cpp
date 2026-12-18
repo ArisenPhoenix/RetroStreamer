@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <iostream>
 #include <iterator>
 #include <stdexcept>
 
@@ -177,7 +178,9 @@ YuzuUserProfile YuzuUserProfileService::prepare(
 
     const auto shared_keys = SwitchSystemDefaults::keys_directory();
     SwitchSystemDefaults::ensure();
-    switch_copy_key_files(shared_keys, profile.keys_directory);
+    if (switch_sync_key_files(shared_keys, profile.keys_directory)) {
+        std::cout << "Yuzu keys: updated " << profile.keys_directory << " from managed keys\n";
+    }
 
     if (!std::filesystem::exists(profile.keys_directory / "prod.keys")) {
         switch_copy_key_files(SwitchPaths::yuzu_runtime_root() / "keys", profile.keys_directory);

@@ -3,12 +3,21 @@
 #include "host/virtual/pad_plan.hpp"
 #include "host/console/standalone_emulator.hpp"
 #include "host/console/switch/ldn_net_isolation.hpp"
+#include "host/console/switch/switch_content_format.hpp"
+
+#include <stdexcept>
 
 namespace archstreamer {
 
 SwitchBackendPrepResult RyujinxBackend::prepare(
     RetroArchLaunchConfig& launch_config,
     SwitchBackendPrepContext ctx) {
+    // Ryujinx only opens NSP/XCI; a .nsz hangs it on a dialog before the game loads.
+    if (const auto unsupported =
+            ryujinx_unsupported_content_message(launch_config.content_path, ctx.uses_m3m_map)) {
+        throw std::runtime_error(*unsupported);
+    }
+
     SwitchBackendPrepResult result;
     apply_common_prep(launch_config, ctx, result);
     result.ryujinx_docked_mode = !ctx.prefer_handheld_mode;

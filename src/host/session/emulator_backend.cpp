@@ -77,6 +77,9 @@ public:
         backends.switch_launch_content_stem = switch_content.content_stem;
         backends.switch_launch_title_id = switch_content.title_id;
         backends.switch_launch_uses_m3m_map = switch_content.uses_m3m_map;
+        backends.switch_ryujinx_data_root = switch_prep.ryujinx_profile.has_value()
+            ? switch_prep.ryujinx_profile->data_root
+            : std::filesystem::path{};
         if (backends.switch_backend->enable_soft_keyboard()) {
             if (!devices.keyboard.standalone_soft_keyboard) {
                 result.soft_keyboard = std::make_shared<SoftKeyboardHostBridge>();

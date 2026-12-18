@@ -7,6 +7,7 @@
 #include "host/video/capture_platform.hpp"
 
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -19,6 +20,8 @@ struct SessionBackendState {
     std::string switch_launch_content_stem;
     std::string switch_launch_title_id;
     bool switch_launch_uses_m3m_map = false;
+    /** Ryujinx <xdg-config>/Ryujinx for this launch; empty for Yuzu / non-Switch. */
+    std::filesystem::path switch_ryujinx_data_root;
     std::string system_key;
 };
 

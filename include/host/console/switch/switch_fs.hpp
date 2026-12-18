@@ -17,6 +17,15 @@ void switch_copy_key_files(
     const std::filesystem::path& source_dir,
     const std::filesystem::path& destination_dir);
 
+/**
+ * Managed → per-user keys: like switch_copy_key_files, but prod.keys/title.keys
+ * are replaced whenever they differ, so updating the managed keys reaches every
+ * existing profile on its next launch. Returns true when a key file changed.
+ */
+bool switch_sync_key_files(
+    const std::filesystem::path& source_dir,
+    const std::filesystem::path& destination_dir);
+
 bool switch_directory_has_entries(const std::filesystem::path& path);
 
 void switch_copy_directory_recursive_skip_existing(

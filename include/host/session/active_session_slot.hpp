@@ -9,6 +9,7 @@
 #include "host/console/nds/melonds_ctrl_client.hpp"
 #include "host/virtual/network_input_receiver.hpp"
 #include "host/console/save_profile.hpp"
+#include "host/console/switch/ryujinx_startup_watchdog.hpp"
 #include "host/session/control_monitor.hpp"
 #include "host/session/launch_assemble.hpp"
 #include "host/session/launch_types.hpp"
@@ -190,6 +191,8 @@ private:
         std::string ryujinx_control_filter;
         int ryujinx_reassert_remaining = 0;
         std::chrono::steady_clock::time_point ryujinx_next_reassert;
+        /** Ends the session when Ryujinx never reaches loading the game. */
+        std::optional<RyujinxStartupWatchdog> startup_watchdog;
     };
 
     RyujinxData ryujinx;

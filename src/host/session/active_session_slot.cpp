@@ -1081,6 +1081,10 @@ void ActiveSessionSlot::run_session() {
         << "session slot " << slot << ": launching "
         << session_runtime_->kind_name() << '\n';
 
+    ryujinx.startup_watchdog.reset();
+    if (!backends.switch_ryujinx_data_root.empty()) {
+        ryujinx.startup_watchdog.emplace(backends.switch_ryujinx_data_root / "Logs");
+    }
     start_emulator_and_verify(*session_runtime_, EmulatorStartFailDetail::Brief);
     post_emulator_start_warmup(
         media_server_.get(),
@@ -1229,6 +1233,22 @@ void ActiveSessionSlot::poll_while(
         if (const auto reason = poll_session_monitor_stop(); reason.has_value()) {
             session_end_reason = reason;
             break;
+        }
+        if (ryujinx.startup_watchdog.has_value()) {
+            if (auto failure = ryujinx.startup_watchdog->poll(); failure.has_value()) {
+                std::cerr
+                    << "session slot " << config_.slot_index << ": stopping: " << *failure << '\n';
+                ryujinx.startup_watchdog.reset();
+                session_end_reason = std::move(failure);
+                break;
+            }
+            if (ryujinx.startup_watchdog->settled()) {
+                std::cout
+                    << "session slot " << config_.slot_index
+                    << ": Ryujinx began loading the game ("
+                    << ryujinx.startup_watchdog->log_file().filename().string() << ")\n";
+                ryujinx.startup_watchdog.reset();
+            }
         }
         if (const auto reason = handle_pending_link_promotion(); reason.has_value()) {
             session_end_reason = reason;

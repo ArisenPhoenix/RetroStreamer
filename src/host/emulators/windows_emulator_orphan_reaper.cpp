@@ -12,9 +12,13 @@ std::vector<HostRunnerProcess> list_host_runner_processes(int) {
     return {};
 }
 
-bool terminate_host_runner(int, int) {
-    return true;
+bool host_runner_alive(int) {
+    return false;
 }
+
+void request_host_runner_stop(int) {}
+
+void kill_host_runner(int) {}
 
 // Windows hosts launch Yuzu directly without gamescope/setsid session trees, and
 // WindowsRetroArchProcess uses job-object teardown, so there is nothing to reap.

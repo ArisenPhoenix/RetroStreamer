@@ -45,6 +45,7 @@
 #include <iostream>
 #include <optional>
 #include <thread>
+#include <utility>
 #ifdef ARCHSTREAMER_HAS_HOST
 #include "gui_host_runner.hpp"
 #include "host/emulators/emulator_orphan_reaper.hpp"
@@ -54,7 +55,6 @@
 #include "host/contracts/media.hpp"
 #include "host/emulators/save_profile.hpp"
 #include "host/emulators/standalone_emulator.hpp"
-#include <QGuiApplication>
 #endif
 
 #if defined(ARCHSTREAMER_HAS_HOST) && defined(Q_OS_LINUX)
@@ -93,6 +93,17 @@ void bind_host_process_lifetime([[maybe_unused]] QProcess* process) {
     });
 #endif
 }
+
+/**
+ * How long a stopping host may take before it is killed. It gives an emulator up
+ * to about ten seconds to quit, then copies Switch saves.
+ */
+#if defined(Q_OS_WIN)
+// QProcess::terminate() cannot reach a console program, so waiting gains nothing.
+constexpr std::chrono::milliseconds HostStopGrace{400};
+#else
+constexpr std::chrono::milliseconds HostStopGrace{30'000};
+#endif
 
 } // namespace
 
@@ -186,14 +197,15 @@ QWidget* MainWindow::build_host_tab() {
         start_host();
     });
     connect(stop, &QPushButton::clicked, this, [this] {
-        const bool owned = host_running();
-        stop_host();
-        // This lives here, not in stop_host(), because the destructor calls that
-        // too. Without it the click is a silent no-op against a host_runner an
+        // Without this the click is a silent no-op against a host_runner an
         // earlier GUI left behind on this window's control port.
-        if (!owned) {
-            reclaim_matching_host_runners(/*adopt_matching=*/false);
+        if (!host_running()) {
+            reclaim_matching_host_runners();
+            if (host_stopping()) {
+                return;
+            }
         }
+        stop_host();
     });
     connect(load_games, &QPushButton::clicked, this, [this] {
         load_host_games();
@@ -526,14 +538,15 @@ void MainWindow::load_host_games() {
 }
 
 /**
- * Stop only a host_runner that is this window's own leftover: same control port,
+ * Adopt only a host_runner that is this window's own leftover: same control port,
  * no conflicting GPU, and no live GUI supervising it. Anything else — a second
- * window's host, another GPU, another port — is reported and left running.
+ * window's host, another GPU, another port — is reported and left running. One
+ * whose GUI has closed is already stopping, so wait for it instead.
  *
  * Returns false when our control port is taken by something we may not stop, so
  * Start Host can refuse instead of launching a process that cannot bind.
  */
-bool MainWindow::reclaim_matching_host_runners(bool adopt_matching) {
+bool MainWindow::reclaim_matching_host_runners() {
     const int owned =
         host_process_ != nullptr ? static_cast<int>(host_process_->processId()) : 0;
     const auto running = list_host_runner_processes(owned);
@@ -545,8 +558,6 @@ bool MainWindow::reclaim_matching_host_runners(bool adopt_matching) {
     const int our_input_port = host_input_port_->value();
     const auto our_gpu = selected_encode_gpu_id();
 
-    // Blocking, but only for as long as a reclaimed host takes to unwind.
-    QGuiApplication::setOverrideCursor(Qt::WaitCursor);
     bool port_is_free = true;
     for (const auto& proc : running) {
         const bool same_port = proc.control_port == our_port;
@@ -561,35 +572,23 @@ bool MainWindow::reclaim_matching_host_runners(bool adopt_matching) {
         const bool supervised = proc.owner_gui_pid != 0;
 
         if (same_port && same_input_port && !other_gpu && !supervised) {
-            if (adopt_matching) {
-                adopted_host_runner_pid_ = proc.pid;
-                client_port_->setValue(host_control_port_->value());
-                client_input_port_->setValue(host_input_port_->value());
-                host_status_->setText(QString("Host running on port %1").arg(host_control_port_->value()));
-                if (host_advertise_ != nullptr && host_advertise_->isChecked()) {
-                    sync_host_advertise(true);
-                }
-                append_log(
-                    host_log_,
-                    QString("Adopted existing host_runner (PID %1) on control port %2. "
-                            "Stop Host or closing this GUI will stop it.")
-                        .arg(proc.pid)
-                        .arg(proc.control_port));
-            } else if (terminate_host_runner(proc.pid)) {
-                append_log(
-                    host_log_,
-                    QString("Stopped matching unowned host_runner (PID %1) on control port %2.")
-                        .arg(proc.pid)
-                        .arg(proc.control_port));
-            } else {
-                port_is_free = false;
-                append_log(
-                    host_log_,
-                    QString("Could not stop host_runner (PID %1) on control port %2.")
-                        .arg(proc.pid)
-                        .arg(proc.control_port),
-                    GuiLogLevel::Quiet);
+            adopted_host_runner_pid_ = proc.pid;
+            if (proc.owner_gui_exited) {
+                stop_host();
+                continue;
             }
+            client_port_->setValue(host_control_port_->value());
+            client_input_port_->setValue(host_input_port_->value());
+            host_status_->setText(QString("Host running on port %1").arg(host_control_port_->value()));
+            if (host_advertise_ != nullptr && host_advertise_->isChecked()) {
+                sync_host_advertise(true);
+            }
+            append_log(
+                host_log_,
+                QString("Adopted existing host_runner (PID %1) on control port %2. "
+                        "Stop Host or closing this GUI will stop it.")
+                    .arg(proc.pid)
+                    .arg(proc.control_port));
             continue;
         }
 
@@ -623,8 +622,11 @@ bool MainWindow::reclaim_matching_host_runners(bool adopt_matching) {
         }
         append_log(host_log_, note, GuiLogLevel::Quiet);
     }
-    QGuiApplication::restoreOverrideCursor();
     return port_is_free;
+}
+
+bool MainWindow::host_stopping() const {
+    return host_stop_timer_ != nullptr && host_stop_timer_->isActive();
 }
 
 bool MainWindow::host_running() const {
@@ -714,14 +716,27 @@ void MainWindow::poll_host_file_log() {
 }
 
 void MainWindow::start_host() {
+    const auto start_once_stopped = [this] {
+        start_host_after_stop_ = true;
+        host_status_->setText("Host starting once the previous one has stopped");
+        append_log(host_log_, "The previous host is still saving; starting once it has stopped.");
+    };
+    if (host_stopping()) {
+        start_once_stopped();
+        return;
+    }
     if (host_running()) {
         append_log(host_log_, "Host is already running.");
         return;
     }
     // A leftover on our control port would make the new process fail to bind and
     // exit at once, so clear ours first and refuse when the port is someone else's.
-    if (!reclaim_matching_host_runners(/*adopt_matching=*/true)) {
+    if (!reclaim_matching_host_runners()) {
         host_status_->setText("Host not started");
+        return;
+    }
+    if (host_stopping()) {
+        start_once_stopped();
         return;
     }
     if (adopted_host_runner_pid_ > 0) {
@@ -753,6 +768,7 @@ void MainWindow::start_host() {
             append_log(host_log_, QString("Host exited: code=%1 status=%2")
                 .arg(code)
                 .arg(status == QProcess::NormalExit ? "normal" : "crashed"), GuiLogLevel::Quiet);
+            finish_host_stop();
         });
     }
 
@@ -938,34 +954,97 @@ void MainWindow::start_host() {
     }
 }
 
+void MainWindow::request_host_exit() {
+    if (adopted_host_runner_pid_ > 0) {
+        request_host_runner_stop(adopted_host_runner_pid_);
+    } else {
+        host_process_->terminate();
+    }
+}
+
+/**
+ * Ask the host to stop and return at once. It closes its games and copies their
+ * saves before it exits, so killing it early loses progress, and blocking here
+ * would freeze the window. finish_host_stop() runs once it is gone.
+ */
 void MainWindow::stop_host() {
     stop_host_local_media();
     sync_host_advertise(false);
-    if (adopted_host_runner_pid_ > 0) {
-        const int pid = adopted_host_runner_pid_;
-        adopted_host_runner_pid_ = 0;
-        if (terminate_host_runner(pid)) {
-            append_log(host_log_, QString("Stopped adopted host_runner (PID %1).").arg(pid));
-        } else {
-            append_log(
-                host_log_,
-                QString("Could not stop adopted host_runner (PID %1).").arg(pid),
-                GuiLogLevel::Quiet);
-        }
-        host_status_->setText("Host stopped");
-    }
-    if (host_process_ == nullptr || host_process_->state() == QProcess::NotRunning) {
+    if (!host_running()) {
         stop_host_file_log_tail();
         return;
     }
-    // Keep waits short — long waitForFinished on Ctrl+C freezes the desktop.
-    host_process_->terminate();
+    start_host_after_stop_ = false;
+    if (host_stopping()) {
+        host_status_->setText("Host stopping");
+        append_log(host_log_, "Host is still closing games and saving.");
+        return;
+    }
+    host_status_->setText("Host stopping");
+    append_log(host_log_, "Stopping host. Games close and save first, which can take several seconds.");
+    request_host_exit();
+    if (host_stop_timer_ == nullptr) {
+        host_stop_timer_ = new QTimer(this);
+        connect(host_stop_timer_, &QTimer::timeout, this, [this] { poll_host_stop(); });
+    }
+    host_stop_deadline_.setRemainingTime(HostStopGrace);
+    host_stop_timer_->start(100);
+}
+
+void MainWindow::poll_host_stop() {
+    // Our own child reports through QProcess::finished instead.
+    if (adopted_host_runner_pid_ > 0 && !host_runner_alive(adopted_host_runner_pid_)) {
+        finish_host_stop();
+        return;
+    }
+    if (!host_stop_deadline_.hasExpired()) {
+        return;
+    }
+    host_stop_deadline_ = QDeadlineTimer(QDeadlineTimer::Forever);
+    append_log(host_log_, "Host did not stop in time; killing it.", GuiLogLevel::Quiet);
+    if (adopted_host_runner_pid_ > 0) {
+        kill_host_runner(adopted_host_runner_pid_);
+    } else {
+        host_process_->kill();
+    }
+}
+
+void MainWindow::finish_host_stop() {
+    if (!host_stopping()) {
+        return;
+    }
+    host_stop_timer_->stop();
+    adopted_host_runner_pid_ = 0;
+    host_status_->setText("Host stopped");
+    append_log(host_log_, "Host stopped.");
+    if (std::exchange(start_host_after_stop_, false)) {
+        QTimer::singleShot(0, this, [this] { start_host(); });
+    }
+}
+
+/** Closing the window must not cut saves short, but must not wait for them either. */
+void MainWindow::release_host_on_close() {
+    stop_host_local_media();
+    sync_host_advertise(false);
+    if (!host_running()) {
+        return;
+    }
+    request_host_exit();
+    if (adopted_host_runner_pid_ > 0) {
+        return;
+    }
+    host_process_->disconnect(this);
+#if defined(Q_OS_WIN)
     if (!host_process_->waitForFinished(400)) {
         host_process_->kill();
         host_process_->waitForFinished(400);
     }
-    poll_host_file_log();
-    stop_host_file_log_tail();
+#else
+    // Leaked on purpose: ~QProcess kills a child that is still running. The host
+    // finishes saving on its own and exits.
+    host_process_->setParent(nullptr);
+    host_process_ = nullptr;
+#endif
 }
 
 void MainWindow::stop_host_local_media() {

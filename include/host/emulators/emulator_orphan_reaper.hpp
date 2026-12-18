@@ -30,6 +30,11 @@ struct HostRunnerProcess {
      * and streaming to a client.
      */
     int owner_gui_pid = 0;
+    /**
+     * True when it was started by a GUI that has since exited. host_runner stops
+     * itself when that happens, so this one is saving and about to go away.
+     */
+    bool owner_gui_exited = false;
 };
 
 /**
@@ -44,12 +49,18 @@ struct HostRunnerProcess {
  */
 std::vector<HostRunnerProcess> list_host_runner_processes(int ignore_pid = 0);
 
+/** True while `pid` exists. */
+bool host_runner_alive(int pid);
+
 /**
- * Stop a host_runner this process does not own: SIGTERM, then SIGKILL if it is
- * still alive after `grace_ms`. host_runner polls a stop flag cooperatively, so
- * a wedged run loop needs the escalation. Returns true once the pid is gone.
+ * Ask a host_runner this process does not own to stop, and return at once. It
+ * closes its games and copies their saves before it exits, which can take ten
+ * seconds or more; wait with host_runner_alive().
  */
-bool terminate_host_runner(int pid, int grace_ms = 3000);
+void request_host_runner_stop(int pid);
+
+/** Kill a host_runner that ignored a stop request. Unsynced saves are lost. */
+void kill_host_runner(int pid);
 
 /**
  * Last-resort cleanup for emulator trees left behind when a previous host

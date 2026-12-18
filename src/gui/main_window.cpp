@@ -114,7 +114,7 @@ MainWindow::~MainWindow() {
     stop_client();
     stop_client_connect();
 #ifdef ARCHSTREAMER_HAS_HOST
-    stop_host();
+    release_host_on_close();
 #endif
     if (art_refresh_thread_.joinable()) {
         art_refresh_thread_.join();

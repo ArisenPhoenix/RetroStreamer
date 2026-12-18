@@ -17,6 +17,7 @@
 #include "host/catalog/save_manager.hpp"
 #endif
 
+#include <QDeadlineTimer>
 #include <QMainWindow>
 #include <QString>
 #include <QStringList>
@@ -246,8 +247,13 @@ private:
 #ifdef ARCHSTREAMER_HAS_HOST
     void start_host();
     void stop_host();
+    void release_host_on_close();
+    void request_host_exit();
+    void poll_host_stop();
+    void finish_host_stop();
     bool host_running() const;
-    bool reclaim_matching_host_runners(bool adopt_matching);
+    bool host_stopping() const;
+    bool reclaim_matching_host_runners();
     void stop_host_local_media();
     void sync_host_local_media();
 #endif
@@ -281,6 +287,9 @@ private:
     std::uintmax_t active_host_file_log_offset_ = 0;
     QString host_file_log_tail_buffer_;
     int adopted_host_runner_pid_ = 0;
+    QTimer* host_stop_timer_ = nullptr;
+    QDeadlineTimer host_stop_deadline_;
+    bool start_host_after_stop_ = false;
     QStringList host_debug_args_;
     std::unique_ptr<HostDiscoveryAnnouncer> host_announcer_;
     std::unique_ptr<ClientMediaPlayback> host_local_receiver_;

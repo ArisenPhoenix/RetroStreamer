@@ -290,51 +290,29 @@ inline std::string remote_host_start_shell(
 
 /**
  * Stop by control-port match (does not require the install directory).
- * If directory is set, also SIGTERM via the absolute PID file from Ensure.
+ * If directory is set, the PID file from Ensure is looked up there instead of /tmp.
+ *
+ * The host closes its games and copies their saves before it exits, so give it
+ * 30 seconds before killing it. Run this with a longer timeout than that.
  */
 inline std::string remote_host_stop_shell(
     std::uint16_t control_port,
     const std::string& directory = {}) {
-    std::string cmd;
-    if (!directory.empty()) {
-        const auto qpid = remote_shell_single_quote(remote_host_pid_path(directory, control_port));
-        cmd += "if [ -f "
-            + qpid
-            + " ]; then"
-            + " pid=$(cat "
-            + qpid
-            + ");"
-            + " kill \"$pid\" 2>/dev/null;"
-            + " sleep 1;"
-            + " kill -0 \"$pid\" 2>/dev/null && kill -9 \"$pid\" 2>/dev/null;"
-            + " rm -f "
-            + qpid
-            + "; fi; ";
-    } else {
-        const auto qpid = remote_shell_single_quote(
-            "/tmp/.archstreamer_remote_" + std::to_string(control_port) + ".pid");
-        cmd += "if [ -f "
-            + qpid
-            + " ]; then"
-            + " pid=$(cat "
-            + qpid
-            + ");"
-            + " kill \"$pid\" 2>/dev/null;"
-            + " sleep 1;"
-            + " kill -0 \"$pid\" 2>/dev/null && kill -9 \"$pid\" 2>/dev/null;"
-            + " rm -f "
-            + qpid
-            + "; fi; ";
-    }
+    const auto qpid = remote_shell_single_quote(
+        directory.empty()
+            ? "/tmp/.archstreamer_remote_" + std::to_string(control_port) + ".pid"
+            : remote_host_pid_path(directory, control_port));
     // Match host_runner argv for this control port; [h] avoids matching pkill itself.
-    cmd += "pkill -f '[h]ost_runner.*--control-port[= ]*"
-        + std::to_string(control_port)
-        + "' >/dev/null 2>&1 || true; "
-        + "sleep 1; "
-        + "pkill -9 -f '[h]ost_runner.*--control-port[= ]*"
-        + std::to_string(control_port)
-        + "' >/dev/null 2>&1 || true";
-    return cmd;
+    const auto match =
+        "'[h]ost_runner.*--control-port[= ]*" + std::to_string(control_port) + "'";
+    return "pid=; if [ -f " + qpid + " ]; then pid=$(cat " + qpid + "); rm -f " + qpid + "; fi; "
+        + "host_signal() { [ -n \"$pid\" ] && kill \"$1\" \"$pid\" 2>/dev/null; "
+        + "pkill \"$1\" -f " + match + " >/dev/null 2>&1; }; "
+        + "host_alive() { pgrep -f " + match + " >/dev/null 2>&1 || "
+        + "{ [ -n \"$pid\" ] && kill -0 \"$pid\" 2>/dev/null; }; }; "
+        + "host_signal -TERM; i=0; "
+        + "while host_alive && [ \"$i\" -lt 60 ]; do sleep 0.5; i=$((i+1)); done; "
+        + "if host_alive; then host_signal -KILL; fi; true";
 }
 
 /** True when slot fields are present and the lobby reports no free slots. */

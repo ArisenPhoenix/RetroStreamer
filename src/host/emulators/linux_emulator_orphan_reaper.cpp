@@ -328,6 +328,8 @@ std::vector<HostRunnerProcess> list_host_runner_processes(int ignore_pid) {
         if (proc.owner_gui_pid == 0) {
             proc.owner_gui_pid = gui_ancestor_of(entry.ppid);
         }
+        proc.owner_gui_exited = proc.owner_gui_pid == 0 &&
+            cmdline_port_value(entry.cmdline, "--owner-gui-pid") > 0;
         proc.control_port = cmdline_port_value(entry.cmdline, "--control-port");
         proc.input_port = cmdline_port_value(entry.cmdline, "--input-port");
         proc.gpu = cmdline_value(entry.cmdline, "--gpu");
@@ -336,30 +338,20 @@ std::vector<HostRunnerProcess> list_host_runner_processes(int ignore_pid) {
     return found;
 }
 
-bool terminate_host_runner(int pid, int grace_ms) {
-    const auto target = static_cast<pid_t>(pid);
-    if (target <= 1 || kill(target, 0) != 0) {
-        return true;
+bool host_runner_alive(int pid) {
+    return pid > 1 && kill(static_cast<pid_t>(pid), 0) == 0;
+}
+
+void request_host_runner_stop(int pid) {
+    if (pid > 1) {
+        kill(static_cast<pid_t>(pid), SIGTERM);
     }
-    kill(target, SIGTERM);
-    // host_runner only notices SIGTERM when its run loop next polls the stop
-    // flag, so poll for the exit rather than assuming it was immediate.
-    const auto deadline =
-        std::chrono::steady_clock::now() + std::chrono::milliseconds(std::max(grace_ms, 0));
-    while (std::chrono::steady_clock::now() < deadline) {
-        if (kill(target, 0) != 0) {
-            return true;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+}
+
+void kill_host_runner(int pid) {
+    if (pid > 1) {
+        kill(static_cast<pid_t>(pid), SIGKILL);
     }
-    kill(target, SIGKILL);
-    for (int i = 0; i < 20; ++i) {
-        if (kill(target, 0) != 0) {
-            return true;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    }
-    return kill(target, 0) != 0;
 }
 
 int reap_orphaned_emulator_processes() {

@@ -159,11 +159,14 @@ Done:
 - Touch is an optional device like the keyboard. `input/virtual_touchscreen` is the
   interface and `emulators/nds/melonds_touchscreen` the DS version, so sessions and
   the input router no longer know about melonDS touch.
+- `save_manager.cpp` (1,517 lines) is now listing and deleting saves in general, at 220
+  lines. Each way saves are stored is a `SaveFormat` in its own file under
+  `catalog/saves/`, and user profiles moved to `catalog/save_users`.
+  `save_manager_test` links only `archstreamer_catalog`.
 
 Still to do:
 
-- Split the remaining large files where a clear boundary exists:
-  `save_manager.cpp` in catalog and `gstreamer_media_server.cpp` in video.
+- Split `gstreamer_media_server.cpp` in video where a clear boundary exists.
 
 ## Checks for every phase
 

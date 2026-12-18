@@ -539,7 +539,14 @@ if(ARCHSTREAMER_BUILD_HOST)
         src/host/catalog/game_catalog_scanner.cpp
         src/host/catalog/game_meta_edit_log.cpp
         src/host/catalog/game_meta_store.cpp
+        src/host/catalog/save_entry.cpp
         src/host/catalog/save_manager.cpp
+        src/host/catalog/save_users.cpp
+        src/host/catalog/saves/dolphin_saves.cpp
+        src/host/catalog/saves/file_saves.cpp
+        src/host/catalog/saves/ps2_saves.cpp
+        src/host/catalog/saves/save_format.cpp
+        src/host/catalog/saves/switch_saves.cpp
         src/host/catalog/user_credentials.cpp
     )
     target_link_libraries(archstreamer_catalog
@@ -696,6 +703,10 @@ if(ARCHSTREAMER_BUILD_HOST)
             target_link_libraries(emulator_ipc_test PRIVATE archstreamer_emulator_ipc)
             add_test(NAME emulator_ipc COMMAND emulator_ipc_test)
             set_tests_properties(emulator_ipc PROPERTIES TIMEOUT 15)
+            add_executable(save_manager_test tests/save_manager_test.cpp)
+            target_link_libraries(save_manager_test PRIVATE archstreamer_catalog)
+            add_test(NAME save_manager COMMAND save_manager_test)
+            set_tests_properties(save_manager PROPERTIES TIMEOUT 30)
             add_executable(touchscreen_test tests/touchscreen_test.cpp)
             target_link_libraries(touchscreen_test PRIVATE archstreamer_emulators)
             add_test(NAME touchscreen COMMAND touchscreen_test)

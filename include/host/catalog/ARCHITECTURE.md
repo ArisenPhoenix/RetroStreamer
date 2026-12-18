@@ -7,7 +7,8 @@ This library owns:
 
 - game catalog scanning, repair, and settings (`GameConfig`);
 - the game metadata store and its edit log;
-- listing, copying and restoring saves (`save_manager.hpp`);
+- listing and deleting saves (`save_manager.hpp`), and the user profiles they belong
+  to (`save_users.hpp`);
 - user credentials.
 
 It does not know about live sessions. Callers that list saves pass them in with

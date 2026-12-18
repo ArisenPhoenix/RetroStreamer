@@ -1,0 +1,307 @@
+// Listing and deleting saves for every save format, in a throwaway home directory.
+// Links only archstreamer_catalog.
+#include "common/game_identity.hpp"
+#include "host/catalog/game_meta_store.hpp"
+#include "host/catalog/save_manager.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+using namespace archstreamer;
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr const char* kTitleId = "0100abcd12340000";
+constexpr const char* kOtherTitleId = "0100abcd56780000";
+
+void require(bool ok, const std::string& what) {
+    if (!ok) {
+        throw std::runtime_error(what);
+    }
+}
+
+template <typename Call>
+void require_refused(Call&& call, const std::string& what) {
+    try {
+        call();
+    } catch (const std::runtime_error&) {
+        return;
+    }
+    throw std::runtime_error("not refused: " + what);
+}
+
+void write(const fs::path& path, const std::string& bytes) {
+    fs::create_directories(path.parent_path());
+    std::ofstream(path, std::ios::binary) << bytes;
+}
+
+std::string gci(const std::string& code, const std::string& name) {
+    std::string bytes(0x40, '\0');
+    bytes.replace(0, code.size(), code);
+    bytes.replace(8, name.size(), name);
+    return bytes;
+}
+
+/** Ryujinx stores the title id as a little-endian number at the start of ExtraData. */
+std::string extra_data(std::uint64_t title_id) {
+    std::string bytes(16, '\0');
+    for (int i = 0; i < 8; ++i) {
+        bytes[i] = static_cast<char>(title_id >> (8 * i));
+    }
+    return bytes;
+}
+
+void add_game(GameMetaStore& meta, const std::string& id, const std::string& system,
+              const std::string& name, const std::string& version = {}) {
+    GameMetaRecord row;
+    row.game_id = id;
+    row.system_key = system;
+    row.display_name = name;
+    row.canonical_name = name;
+    row.version = version;
+    row.content_stem = catalog_content_stem_for(name, version);
+    require(meta.upsert(row), "add " + id);
+    meta.rebuild_standard_aliases(row);
+}
+
+const fs::path kBis = fs::path("ryujinx") / "xdg-config" / "Ryujinx" / "bis" / "user";
+const fs::path kYuzuSave = fs::path("yuzu") / "xdg-data" / "yuzu" / "nand" / "user" / "save";
+const fs::path kDolphin = fs::path("saves") / "dolphin-emu" / "User";
+
+void make_saves(const fs::path& user) {
+    write(user / "switch" / "saves" / "kart racer" / "main.bin", std::string(10, 'a'));
+    write(user / "switch" / "saves" / "kart racer" / ".title_id", "not counted");
+    write(user / "switch" / "saves" / kTitleId / "main.bin", std::string(20, 'a'));
+    fs::create_directories(user / "switch" / "saves" / "empty");
+    write(user / "switch" / "addons" / "kart racer" / "dlc", "x");
+    write(user / kYuzuSave / "0" / "hash" / "0100ABCD12340000" / "main.bin", "x");
+    write(user / kYuzuSave / "0" / "hash" / "0100ABCD56780000" / "main.bin", "x");
+    write(user / kBis / "save" / "01" / "ExtraData0", extra_data(0x0100abcd12340000));
+    write(user / kBis / "saveMeta" / "01" / "meta", "x");
+    write(user / kBis / "save" / "02" / "ExtraData0", extra_data(0x0100abcd56780000));
+    write(user / "ryujinx" / "xdg-config" / "Ryujinx" / "games" / kOtherTitleId / "gui"
+              / "metadata.json", R"({"title":"Kart Racer \n"})");
+
+    write(user / "saves" / "mGBA" / "Creature Green.srm", std::string(30, 'a'));
+    write(user / "saves" / "mGBA" / "Creature Green.rtc", std::string(4, 'a'));
+    write(user / "saves" / "mGBA" / "Creature Green.txt", "not a save");
+    write(user / "saves" / "mGBA" / "Hopper v1.1.srm", std::string(31, 'a'));
+    write(user / "saves" / "Gambatte" / "Unknown Cart.srm", std::string(32, 'a'));
+    write(user / "saves" / "loose.dsv", std::string(33, 'a'));
+    write(user / "states" / "Creature Green.state1", "x");
+    write(user / "states" / "Unknown Cart.state", "x");
+
+    write(user / kDolphin / "GC" / "USA" / "Card A" / "01-GAAE-Space.gci", gci("GAAE", "Space"));
+    write(user / kDolphin / "GC" / "USA" / "Card A" / "01-GAAE-Space2.gci", gci("GAAE", "Space 2"));
+    write(user / kDolphin / "GC" / "USA" / "Card A" / "01-GBBE-Boats.gci", gci("GBBE", ""));
+    write(user / kDolphin / "GC" / "SRAM.raw", "not a save");
+    write(user / kDolphin / "Wii" / "title" / "00010000" / "52434345" / "data" / "save.bin",
+          std::string(40, 'a'));
+    write(user / kDolphin / "Wii" / "title" / "00000001" / "00000002" / "data" / "system", "x");
+
+    write(user / "pcsx2" / "memcards" / "Mcd001.ps2", "card");
+}
+
+std::vector<std::string> listed(const fs::path& root, const std::string& user,
+                                const std::string& system = {}) {
+    std::vector<std::string> out;
+    for (const auto& game : list_save_games(root, user, system)) {
+        out.push_back(game.username + " " + game.game_key + " = " + game.system_label + " / "
+            + game.display_name + " / " + std::to_string(game.bytes) + " / " + game.catalog_game_id
+            + (game.save_stem_mismatch ? " / expected " + game.expected_save_stem : ""));
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+void require_listed(const std::vector<std::string>& found, const std::vector<std::string>& wanted,
+                    const std::string& what) {
+    if (found == wanted) {
+        return;
+    }
+    std::string text = what + ", found:";
+    for (const auto& line : found) {
+        text += "\n  " + line;
+    }
+    throw std::runtime_error(text);
+}
+
+const std::vector<std::string> kAnna{
+    "anna file:Gambatte/Unknown Cart.srm = Game Boy / Color / Unknown Cart / 32 / ",
+    "anna file:loose.dsv = Nintendo DS / loose / 33 / ",
+    "anna file:mGBA/Creature Green.srm = Game Boy Advance / Creature Green / 34 / gba-green",
+    "anna file:mGBA/Hopper v1.1.srm = Game Boy Advance / Hopper v1.1 / 31 / gba-hopper / expected Hopper (1.1)",
+    "anna gamecube:gci:GAAE = GameCube / Space / 128 / gc-space",
+    "anna gamecube:gci:GBBE = GameCube / Boats / 64 / ",
+    "anna gamecube:id:gc-played = GameCube / Played Once / 0 / gc-played",
+    "anna ps2:id:ps2-racer = PlayStation 2 / Racer Two / 0 / ps2-racer",
+    "anna switch:0100abcd12340000 = Nintendo Switch / Legacy Switch [0100abcd12340000] / 20 / ",
+    "anna switch:kart racer = Nintendo Switch / Kart Racer / 10 / ",
+    "anna wii:title:00010000/52434345 = Wii / RCCE / 40 / wii-racket",
+};
+
+/** The full list without the keys that were deleted. */
+std::vector<std::string> anna_without(const std::vector<std::string>& keys) {
+    auto out = kAnna;
+    std::erase_if(out, [&](const std::string& line) {
+        return std::any_of(keys.begin(), keys.end(), [&](const std::string& key) {
+            return line.rfind("anna " + key + " = ", 0) == 0;
+        });
+    });
+    require(out.size() + keys.size() == kAnna.size(), "each deleted key was listed before");
+    return out;
+}
+
+void test_listing(const fs::path& root) {
+    require_listed(listed(root, "anna"), kAnna, "all of anna's saves");
+    require(listed(root, {}).size() == 2 * kAnna.size() - 2,
+            "both users (ben never played two of the games), template left out");
+    require(listed(root, "anna", "gamecube").size() == 3, "one system only");
+    require(listed(root, "anna", "gbc") == listed(root, "anna", "gb-gbc"), "gb and gbc are one group");
+    require(listed(root, "template").empty(), "template is never listed");
+    require((list_save_users(root) == std::vector<std::string>{"anna", "ben"}), "users");
+    require((list_save_systems(root, "anna")
+             == std::vector<std::string>{
+                 "gb-gbc", "gba", "gamecube", "nds", "switch", "ps2", "wii"}),
+            "systems, by label");
+    require(list_ps2_memcard_images(root).size() == 2, "memory cards that exist");
+    require(user_has_mismatched_save_for_game(root, "anna", "gba-hopper"), "misnamed save");
+    require(!user_has_mismatched_save_for_game(root, "anna", "gba-green"), "well named save");
+    // Listing taught the metadata store the disc code and the Switch title id.
+    GameMetaStore meta;
+    require(meta.resolve("gaae", "gamecube").has_value(), "disc code learned");
+    require(meta.resolve(kOtherTitleId, "switch").has_value(), "title id learned");
+}
+
+void test_deleting_one_game(const fs::path& root) {
+    const auto user = root / "anna";
+    std::vector<std::string> gone;
+    const auto drop = [&](const std::string& key) {
+        delete_save_game(root, "anna", key);
+        gone.push_back(key);
+        require_listed(listed(root, "anna"), anna_without(gone), "after deleting " + key);
+    };
+
+    drop("switch:kart racer");
+    require(!fs::exists(user / "switch" / "addons" / "kart racer"), "its add-ons go too");
+    require(fs::exists(user / kBis / "save" / "01"), "a named save leaves Ryujinx alone");
+    drop(std::string("switch:") + kTitleId);
+    require(!fs::exists(user / kBis / "save" / "01") && !fs::exists(user / kBis / "saveMeta" / "01"),
+            "the Ryujinx copy goes too");
+    require(fs::exists(user / kBis / "save" / "02"), "another title's Ryujinx save stays");
+    require(!fs::exists(user / kYuzuSave / "0" / "hash" / "0100ABCD12340000"), "the Yuzu copy goes");
+    require(fs::exists(user / kYuzuSave / "0" / "hash" / "0100ABCD56780000"), "another title stays");
+
+    drop("file:mGBA/Creature Green.srm");
+    require(!fs::exists(user / "saves" / "mGBA" / "Creature Green.rtc"), "its clock file goes too");
+    require(!fs::exists(user / "states" / "Creature Green.state1"), "its state goes too");
+    require(fs::exists(user / "states" / "Unknown Cart.state"), "another game's state stays");
+
+    drop("gamecube:gci:GAAE");
+    require(fs::exists(user / kDolphin / "GC" / "USA" / "Card A" / "01-GBBE-Boats.gci"),
+            "another disc's save stays");
+    drop("gamecube:id:gc-played");
+    drop("wii:title:00010000/52434345");
+    require(fs::exists(user / kDolphin / "Wii" / "title" / "00000001"), "Wii system data stays");
+    drop("ps2:id:ps2-racer");
+    require(fs::exists(user / "pcsx2" / "memcards" / "Mcd001.ps2"), "the shared card stays");
+
+    for (const char* key : {"", "switch", "switch:", "gamecube:x", "wii:x", "disk:x"}) {
+        require_refused([&] { delete_save_game(root, "anna", key); }, key);
+    }
+    require_refused([&] { delete_save_game(root, "template", "file:x.srm"); }, "template");
+    require_refused([&] { delete_save_game(root, "../anna", "file:x.srm"); }, "a path as username");
+}
+
+void test_deleting_one_system(const fs::path& root) {
+    const auto user = root / "ben";
+    const auto keeps = [&](const std::string& system, std::size_t removed) {
+        auto rest = listed(root, "ben");
+        const auto doomed = listed(root, "ben", system);
+        std::erase_if(rest, [&](const std::string& line) {
+            return std::find(doomed.begin(), doomed.end(), line) != doomed.end();
+        });
+        require(delete_save_system(root, "ben", system) == removed, system + " count");
+        require_listed(listed(root, "ben"), rest, "after clearing " + system);
+    };
+    keeps("gamecube", 2);
+    require(fs::exists(user / kDolphin / "GC" / "SRAM.raw"), "console settings stay");
+    keeps("switch", 2);
+    require(fs::is_empty(user / "switch" / "saves") && fs::is_empty(user / kBis / "save")
+                && !fs::exists(user / kBis / "saveMeta"),
+            "Switch folders are emptied and kept");
+    keeps("ps2", 0);
+    require(fs::is_empty(user / "pcsx2" / "memcards"), "the memory cards go with the system");
+    keeps("gba", 2);
+    keeps("wii", 1);
+    require_refused([&] { delete_save_system(root, "ben", ""); }, "no system");
+    require_refused([&] { delete_save_system(root, "template", "gba"); }, "template");
+}
+
+void test_users(const fs::path& root) {
+    const auto profile = create_save_user(root, "cleo");
+    require(profile.user_directory == root / "cleo" && fs::is_directory(root / "cleo"), "create");
+    require(fs::exists(root / "cleo" / "credentials.json"), "default credentials");
+    require_refused([&] { create_save_user(root, "cleo"); }, "a name in use");
+    for (const char* name : {"", "template", "..", "a/b"}) {
+        require_refused([&] { create_save_user(root, name); }, name);
+        require_refused([&] { delete_save_user(root, name); }, name);
+    }
+    require_refused([&] { delete_save_user(root, "nobody"); }, "a missing user");
+    require(fs::is_directory(root / "template"), "template stays");
+}
+
+} // namespace
+
+int main() {
+    const auto root = fs::temp_directory_path() /
+        ("archstreamer-save-manager-test-"
+         + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const auto home = root / "home";
+    const auto saves = root / "saves";
+    int result = 0;
+    try {
+        // Everything below finds its databases through these.
+        fs::create_directories(home);
+        fs::create_directories(root / "run");
+        ::setenv("HOME", home.c_str(), 1);
+        ::setenv("XDG_RUNTIME_DIR", (root / "run").c_str(), 1);
+        require(GameMetaStore::default_path().string().rfind(home.string(), 0) == 0,
+                "the metadata store is in the throwaway home");
+        {
+            GameMetaStore meta;
+            require(meta.ready(), "metadata store");
+            add_game(meta, "gba-green", "gba", "Creature Green");
+            add_game(meta, "gba-hopper", "gba", "Hopper", "1.1");
+            add_game(meta, "gc-space", "gamecube", "Space");
+            add_game(meta, "gc-played", "gamecube", "Played Once");
+            add_game(meta, "wii-racket", "wii", "RCCE");
+            add_game(meta, "ps2-racer", "ps2", "Racer Two");
+            add_game(meta, "switch-kart", "switch", "Kart Racer");
+        }
+        make_saves(saves / "anna");
+        make_saves(saves / "ben");
+        make_saves(saves / "template");
+        record_live_user_games({{"anna", "ps2-racer", "ps2"}, {"anna", "gc-played", "gamecube"}});
+
+        test_listing(saves);
+        test_deleting_one_game(saves);
+        test_deleting_one_system(saves);
+        test_users(saves);
+        std::cout << "save manager tests passed\n";
+    } catch (const std::exception& error) {
+        std::cerr << "FAILED: " << error.what() << '\n';
+        result = 1;
+    }
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    return result;
+}

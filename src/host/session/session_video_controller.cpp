@@ -705,6 +705,8 @@ void SessionVideoController::apply_video_encode(
 bool SessionVideoController::begin_trunk_replace(
     SessionClientConnection& client,
     const StreamFanoutPlan& fanout) {
+    // Starting the encode takes seconds and counts towards kVideoCutoverTimeout.
+    const auto started = std::chrono::steady_clock::now();
     if (const auto staging_uri = media_server_.begin_video_tier_cutover(
             client.info.client_id,
             fanout.proposed_trunk);
@@ -715,7 +717,7 @@ bool SessionVideoController::begin_trunk_replace(
         client.video_cutover.pending_feel = fanout.proposed_feel;
         client.video_cutover.pending_bitrate = fanout.proposed_bitrate;
         client.video_cutover.pending_fps = fanout.proposed_fps;
-        client.video_cutover.started = std::chrono::steady_clock::now();
+        client.video_cutover.started = started;
         try {
             client.lifecycle.stream.send_packet(serialize_packet(MediaVideoPending{*staging_uri}));
             std::cerr

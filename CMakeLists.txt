@@ -16,6 +16,40 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON CACHE BOOL
 
 set(FETCHCONTENT_BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/_dependencies")
 
+# Call before FetchContent_MakeAvailable(NAME).
+# CMake chmods the files it generates in <name>-subbuild and <name>-build, which
+# only their owner may do. In a checkout shared by several accounts the configure
+# fails with "Operation not permitted" for everyone but the last one to fetch.
+# Both directories are generated, so drop them when another account made them.
+function(archstreamer_drop_foreign_fetch NAME)
+    if(WIN32)
+        return()
+    endif()
+    string(TOLOWER "${NAME}" _name)
+    foreach(_dir IN ITEMS
+            "${FETCHCONTENT_BASE_DIR}/${_name}-subbuild"
+            "${FETCHCONTENT_BASE_DIR}/${_name}-build")
+        if(NOT IS_DIRECTORY "${_dir}")
+            continue()
+        endif()
+        execute_process(
+            COMMAND sh -c "find \"$1\" ! -user \"$(id -u)\" -print | head -n 1" sh "${_dir}"
+            OUTPUT_VARIABLE _foreign
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+        )
+        if(_foreign STREQUAL "")
+            continue()
+        endif()
+        message(STATUS "Regenerating ${_dir} (made by another account)")
+        execute_process(COMMAND "${CMAKE_COMMAND}" -E rm -rf "${_dir}" ERROR_QUIET)
+        if(EXISTS "${_dir}")
+            message(FATAL_ERROR
+                "${_dir} was made by another account and cannot be removed.\n"
+                "Run the update as the account that owns it, or have that account delete it.")
+        endif()
+    endforeach()
+endfunction()
+
 if(WIN32)
     option(ARCHSTREAMER_BUILD_HOST "Build host runtime (Windows: Yuzu + DXGI/WASAPI/ViGEm)" OFF)
 else()
@@ -72,6 +106,7 @@ else()
       GIT_TAG v3.12.0
       GIT_SHALLOW TRUE
     )
+    archstreamer_drop_foreign_fetch(nlohmann_json)
     FetchContent_MakeAvailable(nlohmann_json)
 endif()
 

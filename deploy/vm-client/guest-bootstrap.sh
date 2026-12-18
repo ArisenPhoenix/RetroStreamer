@@ -67,6 +67,8 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
   ninja-build \
   libsdl2-dev \
   qt6-base-dev \
+  nlohmann-json3-dev \
+  libsqlite3-dev \
   libgstreamer1.0-0 \
   gstreamer1.0-tools \
   gstreamer1.0-plugins-base \

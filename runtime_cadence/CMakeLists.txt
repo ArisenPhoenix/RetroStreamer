@@ -55,7 +55,8 @@ if(NOT WIN32 AND PkgConfig_FOUND)
     endif()
 endif()
 if(NOT ARCHSTREAMER_CADENCE_SQLITE_TARGET)
-    message(STATUS "sqlite3 pkg-config not used; fetching amalgamation via FetchContent")
+    message(STATUS "sqlite3 pkg-config not used; fetching amalgamation via FetchContent "
+        "(to skip the download: libsqlite3-dev / sqlite-devel / sqlite)")
     include(FetchContent)
     FetchContent_Declare(
         sqlite_amalgamation
@@ -63,6 +64,7 @@ if(NOT ARCHSTREAMER_CADENCE_SQLITE_TARGET)
         URL_HASH SHA256=77823cb110929c2bcb0f5d48e4833b5c59a8a6e40cdea3936b99e199dbbe5784
         DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     )
+    archstreamer_drop_foreign_fetch(sqlite_amalgamation)
     FetchContent_MakeAvailable(sqlite_amalgamation)
     if(NOT EXISTS "${sqlite_amalgamation_SOURCE_DIR}/sqlite3.c")
         message(FATAL_ERROR

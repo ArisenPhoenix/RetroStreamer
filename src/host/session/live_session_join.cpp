@@ -1,7 +1,7 @@
 #include "host/session/live_session_join.hpp"
 
 #include "common/serialization.hpp"
-#include "host/host_app_config.hpp"
+#include "host/admin/host_app_config.hpp"
 #include "host/host_launch_planner.hpp"
 #include "host/session/lobby.hpp"
 #include "host/input/virtual_gamepad.hpp"

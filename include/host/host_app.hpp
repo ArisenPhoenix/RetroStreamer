@@ -1,6 +1,6 @@
 #pragma once
 
-#include "host/host_app_config.hpp"
+#include "host/admin/host_app_config.hpp"
 #include "host/audio/streaming_audio_sink.hpp"
 #include "client/controller_manager.hpp"
 #include "common/protocol.hpp"

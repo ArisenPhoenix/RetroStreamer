@@ -2,7 +2,7 @@
 
 #include "client/controller_manager.hpp"
 #include "common/protocol.hpp"
-#include "host/host_app_config.hpp"
+#include "host/admin/host_app_config.hpp"
 #include "host/host_launch_planner.hpp"
 #include "host/video/media_server.hpp"
 #include "host/session/types.hpp"

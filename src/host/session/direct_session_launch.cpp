@@ -4,7 +4,7 @@
 #include "common/cli_common.hpp"
 #include "common/participant_role.hpp"
 #include "host/db/cadence_resource_lease.hpp"
-#include "host/db/cadence_session_events.hpp"
+#include "host/admin/cadence_session_events.hpp"
 #include "host/session/live_session_join.hpp"
 #include "host/input/input_router.hpp"
 #include "host/contracts/launch.hpp"

@@ -549,18 +549,35 @@ if(ARCHSTREAMER_BUILD_HOST)
             ${ARCHSTREAMER_SQLITE_TARGET}
     )
 
+    # What other processes need from a host: its settings, live sessions and profiles.
+    add_library(archstreamer_admin
+        src/host/admin/cadence_session_events.cpp
+        src/host/admin/host_app_config.cpp
+        src/host/admin/save_active_sessions.cpp
+        src/host/admin/user_controls_db.cpp
+    )
+    target_link_libraries(archstreamer_admin
+        PUBLIC
+            archstreamer_audio
+            archstreamer_catalog
+            archstreamer_contracts
+            archstreamer_emulators
+            archstreamer_gpu
+            archstreamer_input
+            archstreamer_video
+            ${ARCHSTREAMER_CADENCE_LINK_TARGET}
+        PRIVATE
+            ${ARCHSTREAMER_SQLITE_TARGET}
+    )
+
     add_library(archstreamer_session
         src/host/client/client_stream_policy.cpp
         src/host/client/stream_adaptation.cpp
         src/host/console/launch_content.cpp
         src/host/db/cadence_resource_lease.cpp
-        src/host/db/cadence_session_events.cpp
         src/host/db/cadence_session_tracker.cpp
-        src/host/db/save_active_sessions.cpp
-        src/host/db/user_controls_db.cpp
         src/host/hardware/launch_environment.cpp
         src/host/hardware/local_controller_bridge.cpp
-        src/host/host_app_config.cpp
         src/host/host_launch_planner.cpp
         src/host/link_cable_backend.cpp
         src/host/link_coordinator.cpp
@@ -592,6 +609,7 @@ if(ARCHSTREAMER_BUILD_HOST)
     endif()
     target_link_libraries(archstreamer_session
         PUBLIC
+            archstreamer_admin
             archstreamer_audio
             archstreamer_catalog
             archstreamer_contracts

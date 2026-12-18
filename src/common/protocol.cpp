@@ -35,4 +35,15 @@ bool valid_username(std::string_view username) {
     return true;
 }
 
+const char* session_mode_name(GameSessionMode mode) {
+    switch (mode) {
+        case GameSessionMode::SinglePlayer:
+            return "singleplayer";
+        case GameSessionMode::Multiplayer:
+            return "multiplayer";
+    }
+
+    return "unknown";
+}
+
 } // namespace archstreamer

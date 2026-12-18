@@ -1,7 +1,7 @@
 #pragma once
 
 #include "client/client_app.hpp"
-#include "host/host_app_config.hpp"
+#include "host/admin/host_app_config.hpp"
 
 #include <functional>
 #include <iosfwd>

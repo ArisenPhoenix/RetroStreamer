@@ -1,7 +1,7 @@
 #include "host/user/controls_db_sync.hpp"
 
 #include "common/controls_db_pack.hpp"
-#include "host/db/user_controls_db.hpp"
+#include "host/admin/user_controls_db.hpp"
 
 #include <string>
 

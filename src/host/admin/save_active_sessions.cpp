@@ -1,7 +1,7 @@
-#include "host/db/save_active_sessions.hpp"
+#include "host/admin/save_active_sessions.hpp"
 
 #include "archstreamer/runtime_cadence/cadence.hpp"
-#include "host/db/cadence_session_events.hpp"
+#include "host/admin/cadence_session_events.hpp"
 #include "host/catalog/game_meta_store.hpp"
 #include "host/emulators/switch_save_share.hpp"
 

@@ -107,6 +107,8 @@ enum class GameSessionMode : std::uint8_t {
     Multiplayer = 1,
 };
 
+const char* session_mode_name(GameSessionMode mode);
+
 struct PacketHeader {
     std::uint32_t magic = ProtocolMagic;
     std::uint16_t version = ProtocolVersion;

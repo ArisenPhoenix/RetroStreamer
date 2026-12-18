@@ -4,7 +4,7 @@
 #include "host/emulators/emulator_orphan_reaper.hpp"
 #include "host/lobby/control_accept.hpp"
 #include "host/video/capture_launch_environment.hpp"
-#include "host/db/save_active_sessions.hpp"
+#include "host/admin/save_active_sessions.hpp"
 #include "host/session/lobby.hpp"
 #include "host/catalog/user_credentials.hpp"
 #include "common/serialization.hpp"

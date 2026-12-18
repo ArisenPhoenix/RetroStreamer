@@ -1,7 +1,7 @@
 #include "host/db/cadence_session_tracker.hpp"
 
 #include "archstreamer/runtime_cadence/cadence.hpp"
-#include "host/db/cadence_session_events.hpp"
+#include "host/admin/cadence_session_events.hpp"
 
 #include <sstream>
 

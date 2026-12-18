@@ -61,7 +61,7 @@
 #ifdef ARCHSTREAMER_HAS_HOST
 #include "gui_host_runner.hpp"
 #include "host/gpu/gpu_select.hpp"
-#include "host/host_app_config.hpp"
+#include "host/admin/host_app_config.hpp"
 #include "host/contracts/media.hpp"
 #include "host/emulators/standalone_emulator.hpp"
 #endif

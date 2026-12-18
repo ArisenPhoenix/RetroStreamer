@@ -1,7 +1,7 @@
 #pragma once
 
 #include "host/contracts/present.hpp"
-#include "host/host_app_config.hpp"
+#include "host/admin/host_app_config.hpp"
 #include "host/host_launch_planner.hpp"
 #include "host/contracts/media.hpp"
 #include "host/video/media_server.hpp"

@@ -23,6 +23,7 @@ ALLOWED = {
     "input": {"contracts", "controller", "emulator_ipc"},
     "emulators": {"contracts", "gpu", "input", "emulator_ipc"},
     "catalog": {"contracts", "emulators"},
+    "admin": {"contracts", "gpu", "audio", "video", "input", "emulators", "catalog"},
 }
 for _top in ("session", "lobby", "host"):
     ALLOWED[_top] = set(ALLOWED) | {"controller"}
@@ -39,6 +40,7 @@ RULES = [
     (r"host/input/", "input"),
     (r"host/emulators/", "emulators"),
     (r"host/catalog/", "catalog"),
+    (r"host/admin/", "admin"),
     (r"host/lobby/", "lobby"),
     (r"host/host_app\.", "host"),
     # Sessions plus the stores, stream policy and launch code only they need.

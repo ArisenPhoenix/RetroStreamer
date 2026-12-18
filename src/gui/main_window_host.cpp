@@ -51,7 +51,7 @@
 #include "host/emulators/emulator_orphan_reaper.hpp"
 #include "host/catalog/game_catalog_scanner.hpp"
 #include "host/gpu/gpu_select.hpp"
-#include "host/host_app_config.hpp"
+#include "host/admin/host_app_config.hpp"
 #include "host/contracts/media.hpp"
 #include "host/emulators/save_profile.hpp"
 #include "host/emulators/standalone_emulator.hpp"

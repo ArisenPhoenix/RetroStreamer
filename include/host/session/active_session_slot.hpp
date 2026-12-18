@@ -1,6 +1,6 @@
 #pragma once
 
-#include "host/host_app_config.hpp"
+#include "host/admin/host_app_config.hpp"
 #include "host/session/host_session_hub.hpp"
 #include "host/input/input_router.hpp"
 #include "host/input/input_router_demux.hpp"

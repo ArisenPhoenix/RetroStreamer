@@ -2,7 +2,7 @@
 
 #include "archstreamer/runtime_cadence/cadence.hpp"
 #include "host/emulator_ipc/retroarch_netcmd.hpp"
-#include "host/db/cadence_session_events.hpp"
+#include "host/admin/cadence_session_events.hpp"
 #include "host/audio/streaming_audio_sink.hpp"
 
 #include <filesystem>

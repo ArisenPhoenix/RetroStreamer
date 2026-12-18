@@ -8,7 +8,7 @@
 #include "host/user/controls_db_sync.hpp"
 #include "host/catalog/game_meta_store.hpp"
 #include "host/pair_form_relay.hpp"
-#include "host/db/save_active_sessions.hpp"
+#include "host/admin/save_active_sessions.hpp"
 #include "host/catalog/save_manager.hpp"
 #include "host/catalog/user_credentials.hpp"
 
@@ -51,17 +51,6 @@ SessionClientConnection make_session_client(ClientId client_id, ClientHello hell
         std::move(hello),
         SessionClientLifecycle{std::move(stream)},
     };
-}
-
-const char* session_mode_name(GameSessionMode mode) {
-    switch (mode) {
-        case GameSessionMode::SinglePlayer:
-            return "singleplayer";
-        case GameSessionMode::Multiplayer:
-            return "multiplayer";
-    }
-
-    return "unknown";
 }
 
 PacketPayload receive_control_payload(TcpStream& stream) {

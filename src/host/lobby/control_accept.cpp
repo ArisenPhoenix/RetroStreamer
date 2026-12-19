@@ -140,7 +140,7 @@ std::optional<AcceptedControlHello> try_accept_control_hello(
                 presence->password,
                 allow_new_users);
             if (auth != UserAuthResult::Ok && auth != UserAuthResult::MustChange) {
-                throw std::runtime_error("lobby presence authentication failed");
+                throw std::runtime_error(user_auth_error(auth));
             }
             // Per-user blocks (hash-matched); shared catalog offerings stay complete.
             send_user_catalog_blocks(

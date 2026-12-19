@@ -7,6 +7,10 @@
 #include <string>
 #include <string_view>
 
+namespace archstreamer::cadence {
+class RuntimeStore;
+}
+
 namespace archstreamer {
 
 /** Default password assigned to pre-existing save profiles (must_change=true). */
@@ -40,6 +44,16 @@ UserAuthResult verify_or_create_on_hello(
     const std::string& username,
     const std::string& password,
     bool allow_new_users = false);
+
+UserAuthResult verify_or_create_on_hello(
+    cadence::RuntimeStore& store,
+    const std::filesystem::path& save_root,
+    const std::string& username,
+    const std::string& password,
+    bool allow_new_users);
+
+/** What to tell a client whose login was not accepted. */
+std::string user_auth_error(UserAuthResult result);
 
 /**
  * Verify current password and set a new one (clears must_change).

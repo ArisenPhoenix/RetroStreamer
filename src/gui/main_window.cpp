@@ -276,6 +276,7 @@ QWidget* MainWindow::build_client_tab() {
         persist_settings_if_idle();
     });
     client_catalog_status_ = new QLabel("Not connected", page);
+    client_catalog_status_->setWordWrap(true);
     client_controllers_ = new QListWidget(page);
     client_controllers_->setSelectionMode(QAbstractItemView::MultiSelection);
     auto* refresh_controllers = new QPushButton("Refresh Controllers", page);
@@ -1092,6 +1093,7 @@ void MainWindow::load_controller_map_document() {
     if (username.empty()) {
         username = std::string(archstreamer::cadence::kControlsDefaultUsername);
     }
+    controller_map_username_ = username;
     if (auto document = load_controller_map_from_profile(save_root_path(), username);
         document.has_value()) {
         apply_document(*document);
@@ -1172,6 +1174,11 @@ void MainWindow::save_controller_map_document() {
     auto username = profile_client_username();
     if (username.empty()) {
         username = std::string(archstreamer::cadence::kControlsDefaultUsername);
+    }
+    if (username != controller_map_username_) {
+        // The username was changed: the map at hand is someone else's.
+        load_controller_map_document();
+        return;
     }
     if (!upsert_controller_map_to_profile(save_root_path(), username, document)) {
         if (!upsert_controller_map_to_cadence(username, document)) {

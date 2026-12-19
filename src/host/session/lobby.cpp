@@ -903,10 +903,7 @@ SessionPlan gather_session_clients(
                     allow_new_users);
                 if (auth != UserAuthResult::Ok && auth != UserAuthResult::MustChange) {
                     std::cerr << "Ignored lobby presence during player wait (auth failed).\n";
-                    stream->send_packet(serialize_packet(ErrorPacket{
-                        auth == UserAuthResult::RejectedNewUser
-                            ? "new users are not allowed on this host"
-                            : "incorrect password or invalid credentials"}));
+                    stream->send_packet(serialize_packet(ErrorPacket{user_auth_error(auth)}));
                     continue;
                 }
                 CatalogUserBlocks blocks;

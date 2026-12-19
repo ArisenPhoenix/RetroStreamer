@@ -2,6 +2,7 @@
 
 #include "archstreamer/runtime_cadence/cadence.hpp"
 #include "common/serialization.hpp"
+#include "host/catalog/save_users.hpp"
 #include "host/emulators/save_profile.hpp"
 
 #include <stdexcept>
@@ -34,11 +35,14 @@ std::filesystem::path credentials_path(const std::filesystem::path& user_directo
     return user_directory / "credentials.json";
 }
 
-void ensure_default_credentials(const std::filesystem::path& user_directory) {
+namespace {
+
+void ensure_default_credentials(
+    cadence::RuntimeStore& store,
+    const std::filesystem::path& user_directory) {
     const auto username = user_directory.filename().string();
     const auto save_root = user_directory.parent_path();
-    auto store = cadence_store();
-    (void)cadence::ensure_default_user(*store, username, username, save_root);
+    (void)cadence::ensure_default_user(store, username, username, save_root);
     // Mirror only if missing so we never clobber a real password with the default.
     if (!std::filesystem::exists(credentials_path(user_directory))) {
         (void)cadence::write_credentials_mirror(
@@ -48,7 +52,23 @@ void ensure_default_credentials(const std::filesystem::path& user_directory) {
     }
 }
 
+} // namespace
+
+void ensure_default_credentials(const std::filesystem::path& user_directory) {
+    ensure_default_credentials(*cadence_store(), user_directory);
+}
+
 UserAuthResult verify_or_create_on_hello(
+    const std::filesystem::path& save_root,
+    const std::string& username,
+    const std::string& password,
+    bool allow_new_users) {
+    return verify_or_create_on_hello(
+        *cadence_store(), save_root, username, password, allow_new_users);
+}
+
+UserAuthResult verify_or_create_on_hello(
+    cadence::RuntimeStore& store,
     const std::filesystem::path& save_root,
     const std::string& username,
     const std::string& password,
@@ -56,35 +76,32 @@ UserAuthResult verify_or_create_on_hello(
     if (!valid_username(username) || password.empty()) {
         return UserAuthResult::Rejected;
     }
+    if (!is_save_user_name(username)) {
+        return UserAuthResult::RejectedNewUser;
+    }
 
     const auto root =
         save_root.empty() ? default_save_profile_root() : save_root;
-    auto store = cadence_store();
-    if (!store->ensure_ready()) {
+    if (!store.ensure_ready()) {
         return UserAuthResult::Rejected;
     }
-    (void)cadence::import_users_from_save_root(*store, root);
+    (void)cadence::import_users_from_save_root(store, root);
 
     const auto user_directory = root / username;
-    const bool in_store = store->find_user(username).has_value();
-    const bool on_disk = std::filesystem::exists(user_directory);
+    const bool in_store = store.find_user(username).has_value();
+    const bool on_disk = cadence::is_user_profile(user_directory);
 
-    if (!in_store && !on_disk) {
-        if (!allow_new_users) {
-            return UserAuthResult::RejectedNewUser;
-        }
-        prepare_save_profile(root, username);
-    } else if (!on_disk) {
-        // Cadence knows the user; ensure the save profile tree exists for blobs.
-        prepare_save_profile(root, username);
-    } else if (!in_store) {
+    if (!in_store && !on_disk && !allow_new_users) {
+        return UserAuthResult::RejectedNewUser;
+    }
+    if (!in_store && on_disk) {
         // Disk profile survived but cadence missed the import — seed defaults then re-import.
-        ensure_default_credentials(user_directory);
-        (void)cadence::import_users_from_save_root(*store, root);
+        ensure_default_credentials(store, user_directory);
+        (void)cadence::import_users_from_save_root(store, root);
     }
 
     const auto cadence_result = cadence::verify_or_create_user(
-        *store,
+        store,
         username,
         password,
         username,
@@ -92,10 +109,20 @@ UserAuthResult verify_or_create_on_hello(
         root);
     if (cadence_result == cadence::UserAuthResult::Ok ||
         cadence_result == cadence::UserAuthResult::MustChange) {
+        if (!on_disk) {
+            // Only now: a refused login must not leave a profile behind.
+            prepare_save_profile(root, username);
+        }
         const bool must_change = cadence_result == cadence::UserAuthResult::MustChange;
         (void)cadence::write_credentials_mirror(user_directory, password, must_change);
     }
     return to_host_result(cadence_result);
+}
+
+std::string user_auth_error(UserAuthResult result) {
+    return result == UserAuthResult::RejectedNewUser
+        ? "this host has no user with that name, and does not allow new users"
+        : "incorrect password or invalid credentials";
 }
 
 ErrorPacket apply_password_change(
@@ -133,11 +160,8 @@ void authenticate_client_hello(
     bool allow_new_users) {
     const auto result = verify_or_create_on_hello(
         save_root, hello.username, hello.password, allow_new_users);
-    if (result == UserAuthResult::RejectedNewUser) {
-        throw std::runtime_error("new users are not allowed on this host");
-    }
-    if (result == UserAuthResult::Rejected) {
-        throw std::runtime_error("incorrect password or invalid credentials");
+    if (result == UserAuthResult::RejectedNewUser || result == UserAuthResult::Rejected) {
+        throw std::runtime_error(user_auth_error(result));
     }
     if (result == UserAuthResult::Ok) {
         return;

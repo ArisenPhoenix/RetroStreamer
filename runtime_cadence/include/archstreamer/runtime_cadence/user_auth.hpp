@@ -62,9 +62,16 @@ bool ensure_default_user(
     const std::filesystem::path& save_root = {});
 
 /**
+ * Whether a folder in the save root belongs to a user: it has credentials, or it is an
+ * older profile with save folders in it. A stray folder is not a user, and neither is
+ * the `template` that new profiles are copied from.
+ */
+bool is_user_profile(const std::filesystem::path& user_directory);
+
+/**
  * Import credentials.json under each `<save_root>/<user>/`.
  * Prefers password_hash; accepts legacy plaintext password for migration.
- * Skips usernames already present in the store (but backfills empty paths).
+ * Skips folders that are no user profile, and usernames already present in the store (but backfills empty paths).
  * Returns count imported or path-backfilled.
  */
 std::size_t import_users_from_save_root(

@@ -223,6 +223,22 @@ std::size_t backfill_user_profile_paths(
     return updated;
 }
 
+bool is_user_profile(const std::filesystem::path& user_directory) {
+    std::error_code ec;
+    if (user_directory.filename() == "template" || !std::filesystem::is_directory(user_directory, ec)) {
+        return false;
+    }
+    if (std::filesystem::exists(user_directory / "credentials.json", ec)) {
+        return true;
+    }
+    for (const auto& entry : std::filesystem::directory_iterator(user_directory, ec)) {
+        if (entry.is_directory(ec)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 std::size_t import_users_from_save_root(
     RuntimeStore& store,
     const std::filesystem::path& save_root) {
@@ -236,7 +252,7 @@ std::size_t import_users_from_save_root(
 
     std::size_t imported = 0;
     for (const auto& entry : std::filesystem::directory_iterator(save_root, ec)) {
-        if (ec || !entry.is_directory()) {
+        if (ec || !is_user_profile(entry.path())) {
             continue;
         }
         const auto username = entry.path().filename().string();

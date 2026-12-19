@@ -52,6 +52,7 @@ void test_profile_controls(const std::filesystem::path& save_root) {
     row.username = "tester";
     row.kind = std::string(kControlsKindButtonMap);
     row.document_json = "{}";
+    std::filesystem::create_directories(path.parent_path());
     require(upsert_user_controls_row(path, row), "save controls");
     const auto found = find_user_controls_row(path, "tester", kControlsKindButtonMap);
     require(found.has_value() && found->document_json == "{}", "read controls back");

@@ -984,11 +984,11 @@ void MainWindow::connect_client() {
                         append_log(
                             client_log_,
                             QString("Login failed for \"%1\": %2. The games are listed, but joining will "
-                                    "not work until the username and password are right.")
+                                    "not work until you log in.")
                                 .arg(username, login_error),
                             GuiLogLevel::Quiet);
                         client_catalog_status_->setText(
-                            QString("Login failed for \"%1\": check the username and password").arg(username));
+                            QString("Login failed for \"%1\": %2").arg(username, login_error));
                     }
                 },
                 Qt::QueuedConnection);

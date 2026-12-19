@@ -154,7 +154,9 @@ bool upsert_user_controls_row(
         return false;
     }
     std::error_code ec;
-    std::filesystem::create_directories(db_path.parent_path(), ec);
+    if (!std::filesystem::is_directory(db_path.parent_path(), ec)) {
+        return false;
+    }
     sqlite3* db = nullptr;
     if (!open_db(db_path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE)) {
         close_db(db);

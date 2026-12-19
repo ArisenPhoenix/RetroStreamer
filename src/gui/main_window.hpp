@@ -370,6 +370,8 @@ private:
     std::shared_ptr<DsTouchBridge> ds_touch_;
     std::shared_ptr<ClientHeartbeatPrefs> heartbeat_prefs_;
     std::shared_ptr<ClientControllerMapPrefs> controller_map_prefs_;
+    // Whose map controller_map_prefs_ holds.
+    std::string controller_map_username_;
     std::shared_ptr<EmulatorControlBridge> emulator_control_;
     std::shared_ptr<MediaResyncBridge> media_resync_;
     std::unique_ptr<ClientVideoController> client_video_controller_;

@@ -43,7 +43,10 @@ bool write_user_controls_db_file(
     const std::vector<std::uint8_t>& bytes,
     std::string* error_out = nullptr);
 
-/** Upsert one row into the profile DB (creates DB/table if needed). */
+/**
+ * Upsert one row into the profile DB (creates DB/table if needed). Fails without a
+ * profile folder: creating one here would turn a mistyped name into a user.
+ */
 bool upsert_user_controls_row(
     const std::filesystem::path& db_path,
     const UserControlsRow& row);

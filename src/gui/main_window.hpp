@@ -495,7 +495,7 @@ private:
     QString session_update_branch_;
     bool update_busy_ = false;
 #ifdef ARCHSTREAMER_HAS_HOST
-    QCheckBox* settings_allow_new_users_ = nullptr;
+    QCheckBox* saves_allow_new_users_ = nullptr;
     QComboBox* settings_gpu_ = nullptr;
     QCheckBox* settings_separate_render_gpu_ = nullptr;
     QComboBox* settings_render_gpu_ = nullptr;

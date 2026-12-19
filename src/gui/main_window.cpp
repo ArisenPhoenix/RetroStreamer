@@ -1645,18 +1645,6 @@ QWidget* MainWindow::build_settings_tab() {
     form->addRow("Host lobby wait", settings_session_timeout_);
     form->addRow("", settings_show_framecount_);
 
-#ifdef ARCHSTREAMER_HAS_HOST
-    settings_allow_new_users_ = new QCheckBox("Allow new users", form_box);
-    settings_allow_new_users_->setChecked(false);
-    settings_allow_new_users_->setToolTip(
-        "When checked, clients may create a new save profile with a first-time username.\n"
-        "When unchecked (default), only existing save-profile users can join.");
-    form->addRow("", settings_allow_new_users_);
-    connect(settings_allow_new_users_, &QCheckBox::toggled, this, [this](bool) {
-        persist_settings_if_idle();
-    });
-#endif
-
     connect(settings_session_timeout_, qOverload<int>(&QSpinBox::valueChanged), this, [this](int) {
         persist_settings_if_idle();
     });

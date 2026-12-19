@@ -286,9 +286,9 @@ void MainWindow::load_persisted_settings() {
     }
     apply_debug_log_flags_from_ui();
 #ifdef ARCHSTREAMER_HAS_HOST
-    if (settings_allow_new_users_ != nullptr) {
-        const QSignalBlocker blocker(settings_allow_new_users_);
-        settings_allow_new_users_->setChecked(
+    if (saves_allow_new_users_ != nullptr) {
+        const QSignalBlocker blocker(saves_allow_new_users_);
+        saves_allow_new_users_->setChecked(
             settings.value("host/allowNewUsers", false).toBool());
     }
     if (settings_gpu_ != nullptr) {
@@ -625,8 +625,8 @@ void MainWindow::save_persisted_settings() {
         settings.setValue("client/logAudio", logs_audio_->isChecked());
     }
 #ifdef ARCHSTREAMER_HAS_HOST
-    if (settings_allow_new_users_ != nullptr) {
-        settings.setValue("host/allowNewUsers", settings_allow_new_users_->isChecked());
+    if (saves_allow_new_users_ != nullptr) {
+        settings.setValue("host/allowNewUsers", saves_allow_new_users_->isChecked());
     }
     if (settings_gpu_ != nullptr) {
         const auto encode_id = QString::fromStdString(selected_encode_gpu_id());

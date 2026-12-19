@@ -18,6 +18,7 @@
 #include <QBrush>
 #include <QClipboard>
 #include <QColor>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QFormLayout>
 #include <QGroupBox>
@@ -323,6 +324,13 @@ QWidget* MainWindow::build_saves_tab() {
     actions->addWidget(saves_expand_all);
     actions->addWidget(saves_collapse_all);
     actions->addStretch();
+    saves_allow_new_users_ = new QCheckBox("Allow new users", page);
+    saves_allow_new_users_->setToolTip(
+        "When checked, clients may create a new save profile with a first-time username.\n"
+        "When unchecked (default), only the users listed here can join.\n"
+        "Takes effect the next time the host is started.");
+    connect(saves_allow_new_users_, &QCheckBox::toggled, this, [this] { persist_settings_if_idle(); });
+    actions->addWidget(saves_allow_new_users_);
     root->addLayout(actions);
 
     auto* split = new QSplitter(Qt::Horizontal, page);

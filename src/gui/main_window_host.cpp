@@ -825,7 +825,7 @@ void MainWindow::start_host() {
         host_cfg.player_reconnect_timeout_seconds =
             static_cast<std::uint16_t>(player_reconnect_timeout_seconds());
         host_cfg.allow_new_users =
-            settings_allow_new_users_ != nullptr && settings_allow_new_users_->isChecked();
+            saves_allow_new_users_ != nullptr && saves_allow_new_users_->isChecked();
         host_cfg.host_role = host_role_is_viewer(host_role_)
             ? archstreamer::ParticipantRole::Viewer
             : archstreamer::ParticipantRole::Player;

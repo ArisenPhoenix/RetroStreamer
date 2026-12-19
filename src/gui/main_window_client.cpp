@@ -71,6 +71,7 @@
 #include <optional>
 #include <random>
 #include <thread>
+#include <utility>
 
 
 namespace archstreamer::gui {
@@ -232,18 +233,68 @@ std::optional<QString> pull_pair_profile_relay(const QString& host, int port, co
 } // namespace
 
 void MainWindow::refresh_client_controllers() {
-    client_controllers_->clear();
-    try {
-        const auto devices = client_app_.list_controllers();
-        for (std::size_t index = 0; index < devices.size(); ++index) {
-            const auto label = QString::fromStdString(
-                std::to_string(index) + ": " + devices[index].name + " [" + devices[index].id + "]");
-            client_controllers_->addItem(label);
-        }
-        append_log(client_log_, QString("Detected %1 controller(s).").arg(devices.size()));
-    } catch (const std::exception& error) {
-        append_log(client_log_, QString("Controller scan failed: %1").arg(error.what()), GuiLogLevel::Quiet);
+    scan_for_client_ = true;
+    scan_controllers();
+}
+
+void MainWindow::scan_controllers() {
+    if (controller_scan_thread_.joinable()) {
+        return; // The running scan serves this request too.
     }
+    controller_scan_thread_ = std::thread([this] {
+        std::vector<archstreamer::ControllerDevice> devices;
+        QString failure;
+        try {
+            devices = client_app_.list_controllers();
+        } catch (const std::exception& error) {
+            failure = QString::fromUtf8(error.what());
+        }
+        QMetaObject::invokeMethod(this, [this, devices = std::move(devices), failure] {
+            controller_scan_thread_.join();
+            const bool for_client = std::exchange(scan_for_client_, false);
+            [[maybe_unused]] const bool for_host = std::exchange(scan_for_host_, false);
+            if (for_client) {
+                if (failure.isEmpty()) {
+                    show_client_controllers(devices);
+                } else {
+                    append_log(client_log_, QString("Controller scan failed: %1").arg(failure), GuiLogLevel::Quiet);
+                }
+            }
+#ifdef ARCHSTREAMER_HAS_HOST
+            if (for_host) {
+                if (failure.isEmpty()) {
+                    show_host_controllers(devices);
+                } else {
+                    append_log(host_log_, QString("Host controller scan failed: %1").arg(failure), GuiLogLevel::Quiet);
+                }
+            }
+#endif
+        }, Qt::QueuedConnection);
+    });
+}
+
+void MainWindow::show_client_controllers(
+    std::vector<archstreamer::ControllerDevice> devices,
+    const std::vector<std::size_t>& chosen) {
+    // Keep what the user selected, as long as it is still plugged in.
+    std::vector<archstreamer::ControllerDevice> selected;
+    for (const auto* item : client_controllers_->selectedItems()) {
+        selected.push_back(client_controller_devices_[static_cast<std::size_t>(client_controllers_->row(item))]);
+    }
+    client_controllers_->clear();
+    for (std::size_t index = 0; index < devices.size(); ++index) {
+        const auto& device = devices[index];
+        auto* item = new QListWidgetItem(
+            QString::fromStdString(std::to_string(index) + ": " + device.name + " [" + device.id + "]"),
+            client_controllers_);
+        item->setSelected(
+            std::find(chosen.begin(), chosen.end(), index) != chosen.end() ||
+            std::any_of(selected.begin(), selected.end(), [&](const auto& previous) {
+                return previous.path == device.path && previous.guid == device.guid;
+            }));
+    }
+    client_controller_devices_ = std::move(devices);
+    append_log(client_log_, QString("Detected %1 controller(s).").arg(client_controller_devices_.size()));
 }
 
 archstreamer::GameFilter MainWindow::client_filter_from_fields() const {
@@ -348,8 +399,10 @@ archstreamer::ClientAppConfig MainWindow::client_config_from_fields() const {
     }
 
     for (const auto* item : client_controllers_->selectedItems()) {
-        config.controller_indexes.push_back(static_cast<std::size_t>(client_controllers_->row(item)));
+        config.selected_controllers.push_back(
+            client_controller_devices_[static_cast<std::size_t>(client_controllers_->row(item))]);
     }
+    config.auto_select_controller = true;
     return config;
 }
 
@@ -891,6 +944,8 @@ void MainWindow::connect_client() {
                 this,
                 [this, full = std::move(catalog.full_catalog),
                  art_cache = std::move(catalog.art_cache_root),
+                 login_error = QString::fromStdString(catalog.login_error),
+                 username = QString::fromStdString(config.username),
                  used_host = QString::fromStdString(used_host)]() mutable {
                     // Keep Host / Alt IP fields as saved prefs; session uses the reachable one.
                     client_session_host_ = used_host;
@@ -925,6 +980,16 @@ void MainWindow::connect_client() {
                         client_log_,
                         "Tip: match the host Mode and selected game before Join, or the lobby will reject the hello. "
                         "System/language filters are in Choose Game.");
+                    if (!login_error.isEmpty()) {
+                        append_log(
+                            client_log_,
+                            QString("Login failed for \"%1\": %2. The games are listed, but joining will "
+                                    "not work until the username and password are right.")
+                                .arg(username, login_error),
+                            GuiLogLevel::Quiet);
+                        client_catalog_status_->setText(
+                            QString("Login failed for \"%1\": check the username and password").arg(username));
+                    }
                 },
                 Qt::QueuedConnection);
         } catch (const std::exception& error) {
@@ -954,8 +1019,11 @@ void MainWindow::start_client() {
     }
 
     auto config = client_config_from_fields();
+    if (client_connecting_.load()) {
+        append_log(client_log_, "Still connecting to the host. Join once the game list has arrived.");
+        return;
+    }
     if (client_connect_thread_.joinable()) {
-        append_log(client_log_, "Waiting for catalog fetch to finish before joining.");
         client_connect_thread_.join();
     }
     if (!client_catalog_loaded_) {
@@ -978,36 +1046,13 @@ void MainWindow::start_client() {
         config.password = password.toStdString();
     }
     if (config.role == archstreamer::ClientParticipantRole::Player) {
-        refresh_client_controllers();
-        config = client_config_from_fields();
         if (config.filter.requested_players == 0) {
             append_log(client_log_, "Player role requires at least one local player seat.");
             return;
         }
-        if (config.controller_indexes.empty() && client_controllers_->count() == 1 &&
-            config.filter.requested_players == 1) {
-            client_controllers_->item(0)->setSelected(true);
-            config = client_config_from_fields();
-            append_log(client_log_, "Auto-selected the only connected controller.");
-        }
-        if (config.controller_indexes.size() < config.filter.requested_players) {
-            append_log(
-                client_log_,
-                QString("Select %1 controller(s) before joining as a player.")
-                    .arg(config.filter.requested_players));
-            return;
-        }
-        for (std::size_t index : config.controller_indexes) {
-            if (static_cast<int>(index) < client_controllers_->count()) {
-                append_log(
-                    client_log_,
-                    QString("Using controller: %1")
-                        .arg(client_controllers_->item(static_cast<int>(index))->text()));
-            }
-        }
-    } else if (!config.controller_indexes.empty()) {
+    } else if (!config.selected_controllers.empty()) {
         append_log(client_log_, "Viewer role ignores selected controllers.");
-        config.controller_indexes.clear();
+        config.selected_controllers.clear();
     }
     config.game_selector = *client_game_picker_->selectedGameId();
     append_log(
@@ -1018,6 +1063,7 @@ void MainWindow::start_client() {
             .arg(*config.input_port)
             .arg(QString::fromStdString(*config.game_selector)));
 
+    client_catalog_status_->setText("Joining...");
     client_stop_requested_ = false;
     client_session_live_ = true;
     disc_control_ = std::make_shared<archstreamer::DiscControlBridge>();
@@ -1084,6 +1130,18 @@ void MainWindow::start_client() {
             callbacks.controller_map_prefs = controller_map_prefs_;
             callbacks.emulator_control = emulator_control_;
             callbacks.media_resync = media_resync_;
+            callbacks.on_controllers = [this](
+                const std::vector<archstreamer::ControllerDevice>& devices,
+                const std::vector<std::size_t>& chosen) {
+                QMetaObject::invokeMethod(
+                    this,
+                    [this, devices, chosen] { show_client_controllers(devices, chosen); },
+                    Qt::QueuedConnection);
+                for (const auto index : chosen) {
+                    append_log(client_log_, QString("Using controller: %1")
+                        .arg(QString::fromStdString(devices[index].name)));
+                }
+            };
             callbacks.on_catalog = [this](const archstreamer::GameList& full, const archstreamer::GameList& filtered) {
                 append_log(client_log_, QString("Received %1 games; %2 after filters.")
                     .arg(full.games.size())

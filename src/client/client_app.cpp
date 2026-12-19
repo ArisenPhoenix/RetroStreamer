@@ -132,39 +132,43 @@ bool handle_control_message(TcpStream& stream, const ClientAppCallbacks& callbac
     return true;
 }
 
-std::vector<std::string> selected_device_ids(
-    const std::vector<ControllerDevice>& devices,
-    const ClientAppConfig& config) {
+std::vector<std::string> device_ids(const std::vector<ControllerDevice>& devices) {
     std::vector<std::string> ids;
-    ids.reserve(config.filter.requested_players);
-    for (LocalPlayerIndex player = 0; player < config.filter.requested_players; ++player) {
-        const auto device_index = config.controller_indexes[player];
-        if (device_index >= devices.size()) {
-            throw std::runtime_error("controller index is out of range");
-        }
-        ids.push_back(devices[device_index].id);
+    for (const auto& device : devices) {
+        ids.push_back(device.id);
     }
     return ids;
 }
 
-std::vector<ControllerInfo> controller_info_for_selection(
-    const std::vector<ControllerDevice>& devices,
-    const ClientAppConfig& config) {
+std::vector<ControllerInfo> controller_info(const std::vector<ControllerDevice>& devices) {
     std::vector<ControllerInfo> controllers;
-    controllers.reserve(config.filter.requested_players);
-    for (LocalPlayerIndex player = 0; player < config.filter.requested_players; ++player) {
-        const auto device_index = config.controller_indexes[player];
-        if (device_index >= devices.size()) {
-            throw std::runtime_error("controller index is out of range");
-        }
-
+    for (const auto& device : devices) {
         controllers.push_back(ControllerInfo{
-            player,
-            devices[device_index].name,
-            devices[device_index].guid,
-            devices[device_index].vendor_id,
-            devices[device_index].product_id,
+            static_cast<LocalPlayerIndex>(controllers.size()),
+            device.name,
+            device.guid,
+            device.vendor_id,
+            device.product_id,
         });
+    }
+    return controllers;
+}
+
+ClientControllers find_controllers(const ClientAppConfig& config, const ClientAppCallbacks& callbacks) {
+    ClientControllers controllers;
+    if (config.filter.requested_players == 0) {
+        return controllers;
+    }
+    controllers.backend = std::make_shared<ControllerBackend>();
+    const auto devices = controllers.backend->list_devices();
+    const auto chosen = choose_controllers(devices, config);
+    for (const auto index : chosen) {
+        controllers.selected.push_back(devices[index]);
+    }
+    // Opened now, so that pads coming and going until the game starts cannot swap them.
+    controllers.backend->open_selected(device_ids(controllers.selected));
+    if (callbacks.on_controllers) {
+        callbacks.on_controllers(devices, chosen);
     }
     return controllers;
 }
@@ -207,6 +211,41 @@ bool contains_game_id(const GameList& list, const GameId& game_id) {
     return false;
 }
 
+std::vector<std::size_t> choose_controllers(
+    const std::vector<ControllerDevice>& devices,
+    const ClientAppConfig& config) {
+    const std::size_t players = config.filter.requested_players;
+    std::vector<std::size_t> chosen;
+    if (!config.selected_controllers.empty()) {
+        for (const auto& wanted : config.selected_controllers) {
+            const auto found = std::find_if(devices.begin(), devices.end(), [&](const auto& device) {
+                return device.path == wanted.path && device.guid == wanted.guid;
+            });
+            if (found == devices.end()) {
+                throw std::runtime_error(
+                    "controller is no longer connected: " + wanted.name + "; refresh controllers and select again");
+            }
+            chosen.push_back(static_cast<std::size_t>(found - devices.begin()));
+        }
+    } else if (!config.controller_indexes.empty()) {
+        chosen = config.controller_indexes;
+        for (const auto index : chosen) {
+            if (index >= devices.size()) {
+                throw std::runtime_error("controller index is out of range");
+            }
+        }
+    } else if (config.auto_select_controller && players == 1 && devices.size() == 1) {
+        chosen.push_back(0);
+    }
+    if (chosen.size() < players) {
+        throw std::runtime_error(
+            "select " + std::to_string(players) + " controller(s) before joining as a player (" +
+            std::to_string(devices.size()) + " connected)");
+    }
+    chosen.resize(players);
+    return chosen;
+}
+
 std::vector<ControllerDevice> ClientApp::list_controllers() const {
     ControllerBackend backend;
     return backend.list_devices();
@@ -223,6 +262,7 @@ ClientCatalogView ClientApp::fetch_catalog(
     auto pending_session = session_service.begin();
     // Host blocks in receive_packet after GameList until Hello / LobbyPresence / close.
     // Finish or drop that handshake before art so the accept loop can serve other clients.
+    std::string login_error;
     const bool want_presence =
         valid_username(config.username) && !config.password.empty();
     if (want_presence) {
@@ -231,9 +271,7 @@ ClientCatalogView ClientApp::fetch_catalog(
                 pending_session, config.username, config.password);
         } catch (const std::exception& error) {
             pending_session.stream = TcpStream{};
-            if (callbacks.on_status) {
-                callbacks.on_status(std::string("Catalog authentication could not be confirmed: ") + error.what());
-            }
+            login_error = error.what();
         }
     } else {
         pending_session.stream = TcpStream{};
@@ -248,6 +286,7 @@ ClientCatalogView ClientApp::fetch_catalog(
         std::move(pending_session.game_list),
         std::move(filtered_catalog),
         std::move(pending_session.art_cache_root),
+        std::move(login_error),
     };
 }
 
@@ -255,6 +294,12 @@ ClientSessionDraft ClientApp::begin_session(
     const ClientAppConfig& config,
     const ClientAppCallbacks& callbacks,
     const std::function<bool()>& should_stop) const {
+    // Before connecting: a slow controller would otherwise leave the host waiting for our
+    // hello, and it serves no other new connection until that arrives.
+    auto controllers = find_controllers(config, callbacks);
+    if (should_stop && should_stop()) {
+        throw std::runtime_error("client stopped");
+    }
     ClientSessionService session_service(config.host, config.control_port);
     // Join socket: GameList then ClientHello only. LobbyPresence on this socket would
     // park the connection in the host presence list and discard the Hello. Art was
@@ -268,6 +313,7 @@ ClientSessionDraft ClientApp::begin_session(
     return ClientSessionDraft{
         std::move(pending_session),
         std::move(filtered_catalog),
+        std::move(controllers),
     };
 }
 
@@ -285,12 +331,6 @@ ClientRunResult ClientApp::join_session(
     if (config.role == ClientParticipantRole::Viewer && config.filter.requested_players != 0) {
         throw std::runtime_error("viewer clients cannot request player seats");
     }
-    if (config.controller_indexes.size() < config.filter.requested_players) {
-        throw std::runtime_error("not enough selected controllers for requested players");
-    }
-    if (config.controller_indexes.size() > MaxPlayersPerClient) {
-        throw std::runtime_error("client can select at most two controllers");
-    }
 
     ClientRunResult result;
     result.full_catalog = draft.pending_session.game_list;
@@ -304,22 +344,13 @@ ClientRunResult ClientApp::join_session(
         throw std::runtime_error("no games match the selected filters");
     }
 
-    auto controller_device_ids = std::vector<std::string>{};
-    auto controllers = std::vector<ControllerInfo>{};
-    if (config.filter.requested_players > 0) {
-        ControllerBackend backend;
-        const auto devices = backend.list_devices();
-        controller_device_ids = selected_device_ids(devices, config);
-        controllers = controller_info_for_selection(devices, config);
-    }
-
     const auto hello_base = draft.pending_session.session.make_hello(
         config.username,
         config.display_name.empty() ? config.username : config.display_name,
         result.selected_game_id,
         config.session_mode,
         config.filter.requested_players,
-        std::move(controllers),
+        controller_info(draft.controllers.selected),
         config.wants_video,
         config.wants_audio,
         config.password);
@@ -477,7 +508,8 @@ ClientRunResult ClientApp::join_session(
         callbacks.emulator_control->reset();
     }
 
-    auto controller_backend = std::optional<ControllerBackend>{};
+    // Declared before the input thread, which reads the pads through it.
+    const auto controller_backend = std::move(draft.controllers.backend);
     auto input_sender = std::optional<InputSender>{};
     auto input_socket = std::optional<UdpSocket>{};
     std::atomic<bool> input_stop{false};
@@ -510,10 +542,6 @@ ClientRunResult ClientApp::join_session(
         callbacks.ds_touch != nullptr &&
         result.client_id.has_value();
     if (want_pads || want_keyboard || want_touch) {
-        if (want_pads) {
-            controller_backend.emplace();
-            controller_backend->open_selected(controller_device_ids);
-        }
         input_sender.emplace(*result.client_id, session.udp_session_token());
         input_socket.emplace();
         // Build the poller on the session worker thread so status lands in the GUI log
@@ -636,7 +664,7 @@ ClientRunResult ClientApp::join_session(
                 if (want_pads) {
                     for (LocalPlayerIndex player = 0; player < config.filter.requested_players; ++player) {
                         auto state = std::optional<ControllerState>{};
-                        if (controller_backend.has_value()) {
+                        if (controller_backend != nullptr) {
                             state = controller_backend->poll(player);
                         }
                         const bool use_keyboard_pad =
@@ -902,7 +930,7 @@ ClientRunResult ClientApp::join_session(
                 callbacks.on_status("Audio output rebound.");
             }
         }
-        if (controller_backend.has_value()) {
+        if (controller_backend != nullptr) {
             if (auto hotplug = controller_backend->take_hotplug_status();
                 hotplug.has_value() && callbacks.on_status) {
                 callbacks.on_status(*hotplug);

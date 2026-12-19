@@ -23,6 +23,8 @@
 
 namespace archstreamer {
 
+class Sdl2ControllerBackend;
+
 using ClientParticipantRole = ParticipantRole;
 
 // Shared between the GUI thread and the client session loop so Settings can change
@@ -418,6 +420,10 @@ struct ClientAppConfig {
     GameSessionMode session_mode = GameSessionMode::SinglePlayer;
     std::optional<std::string> game_selector;
     std::vector<std::size_t> controller_indexes;
+    /** Chosen from an earlier scan; found again by identity, and used instead of the indexes. */
+    std::vector<ControllerDevice> selected_controllers;
+    /** Without a choice, take the only controller there is. */
+    bool auto_select_controller = false;
     bool wants_video = true;
     bool wants_audio = true;
     // Gameplay reserves Space/F/P/arrows/Enter/Shift. Remaining keys are remoted.
@@ -453,6 +459,10 @@ struct ClientConnectionInfo {
 };
 
 struct ClientAppCallbacks {
+    /** The controllers found while joining, and which of them are used, in player order. */
+    std::function<void(
+        const std::vector<ControllerDevice>& devices,
+        const std::vector<std::size_t>& chosen)> on_controllers;
     std::function<void(const GameList& full_catalog, const GameList& filtered_catalog)> on_catalog;
     std::function<void(const ClientConnectionInfo& connection)> on_connected;
     std::function<void(const SeatAssignment& seats)> on_seat_assignment;
@@ -495,15 +505,24 @@ struct ClientRunResult {
     std::optional<std::string> ended_reason;
 };
 
+/** The one controller scan of a join. The session goes on to read the pads through it. */
+struct ClientControllers {
+    std::shared_ptr<Sdl2ControllerBackend> backend;
+    std::vector<ControllerDevice> selected;
+};
+
 struct ClientSessionDraft {
     PendingSession pending_session;
     GameList filtered_catalog;
+    ClientControllers controllers;
 };
 
 struct ClientCatalogView {
     GameList full_catalog;
     GameList filtered_catalog;
     std::filesystem::path art_cache_root;
+    /** Why the host did not accept the username and password. Empty if it did, or none were given. */
+    std::string login_error;
 };
 
 class ClientApp {
@@ -531,5 +550,9 @@ public:
 
 std::optional<GameId> select_game_id(const GameList& list, const std::optional<std::string>& selector);
 bool contains_game_id(const GameList& list, const GameId& game_id);
+/** Indexes into `devices`, one per requested player. Throws a message for the user if it cannot. */
+std::vector<std::size_t> choose_controllers(
+    const std::vector<ControllerDevice>& devices,
+    const ClientAppConfig& config);
 
 } // namespace archstreamer

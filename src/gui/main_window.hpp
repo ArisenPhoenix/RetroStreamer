@@ -113,6 +113,11 @@ private:
     void set_controls_sync_busy(bool busy);
 
     void refresh_client_controllers();
+    void show_client_controllers(
+        std::vector<archstreamer::ControllerDevice> devices,
+        const std::vector<std::size_t>& chosen = {});
+    /** Looks for controllers on a thread of its own: some pads take seconds to answer. */
+    void scan_controllers();
 #ifdef ARCHSTREAMER_HAS_HOST
     void populate_gpu_combo(QComboBox* combo, const QString& previous);
     void refresh_settings_gpus();
@@ -133,6 +138,7 @@ private:
     QWidget* build_saves_tab();
     QWidget* build_catalog_tab();
     void refresh_host_controllers();
+    void show_host_controllers(const std::vector<archstreamer::ControllerDevice>& devices);
     void sync_host_role_and_bridge();
     void sync_host_advertise(bool enabled);
     void advertise_host();
@@ -275,6 +281,11 @@ private:
     // One-shot PS2 memcard parse; the Users tab renders while it runs.
     std::atomic_bool ps2_prewarm_running_ = false;
     bool ps2_prewarm_started_ = false;
+    // Which lists want the result of the running controller scan. GUI thread only.
+    bool scan_for_client_ = false;
+    bool scan_for_host_ = false;
+    std::vector<archstreamer::ControllerDevice> client_controller_devices_;
+    std::thread controller_scan_thread_;
     std::thread client_connect_thread_;
     std::thread client_thread_;
     std::thread art_refresh_thread_;

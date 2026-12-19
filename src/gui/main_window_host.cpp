@@ -316,35 +316,35 @@ QWidget* MainWindow::build_host_tab() {
 }
 
 void MainWindow::refresh_host_controllers() {
+    scan_for_host_ = true;
+    scan_controllers();
+}
+
+void MainWindow::show_host_controllers(const std::vector<archstreamer::ControllerDevice>& devices) {
     const auto previous = host_bridge_controller_->currentData().toInt();
     host_bridge_controller_->clear();
     host_bridge_controller_->addItem("None", -1);
-    try {
-        const auto devices = client_app_.list_controllers();
-        for (std::size_t index = 0; index < devices.size(); ++index) {
-            host_bridge_controller_->addItem(
-                QString::fromStdString(std::to_string(index) + ": " + devices[index].name),
-                static_cast<int>(index));
-        }
-        auto restored = false;
-        for (int row = 0; row < host_bridge_controller_->count(); ++row) {
-            if (host_bridge_controller_->itemData(row).toInt() == previous) {
-                host_bridge_controller_->setCurrentIndex(row);
-                restored = true;
-                break;
-            }
-        }
-        if (!restored) {
-            host_bridge_controller_->setCurrentIndex(0);
-        }
-        append_log(host_log_, QString("Detected %1 host controller(s).").arg(devices.size()));
-        if (host_bridge_controller_->currentData().toInt() < 0) {
-            append_log(host_log_, "Bridge controller left at None (choose one for Host Player).");
-        }
-        sync_host_role_and_bridge();
-    } catch (const std::exception& error) {
-        append_log(host_log_, QString("Host controller scan failed: %1").arg(error.what()), GuiLogLevel::Quiet);
+    for (std::size_t index = 0; index < devices.size(); ++index) {
+        host_bridge_controller_->addItem(
+            QString::fromStdString(std::to_string(index) + ": " + devices[index].name),
+            static_cast<int>(index));
     }
+    auto restored = false;
+    for (int row = 0; row < host_bridge_controller_->count(); ++row) {
+        if (host_bridge_controller_->itemData(row).toInt() == previous) {
+            host_bridge_controller_->setCurrentIndex(row);
+            restored = true;
+            break;
+        }
+    }
+    if (!restored) {
+        host_bridge_controller_->setCurrentIndex(0);
+    }
+    append_log(host_log_, QString("Detected %1 host controller(s).").arg(devices.size()));
+    if (host_bridge_controller_->currentData().toInt() < 0) {
+        append_log(host_log_, "Bridge controller left at None (choose one for Host Player).");
+    }
+    sync_host_role_and_bridge();
 }
 
 void MainWindow::sync_host_role_and_bridge() {

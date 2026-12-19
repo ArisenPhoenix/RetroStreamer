@@ -96,6 +96,12 @@ bool index_in_use(const std::vector<std::int32_t>& used, int device_index) {
     return false;
 }
 
+/** SDL counts its users without locking, and two threads may be scanning at once. */
+std::mutex& sdl_lifetime_mutex() {
+    static std::mutex mutex;
+    return mutex;
+}
+
 ControllerState make_neutral_state(std::uint32_t sequence) {
     ControllerState state;
     state.sequence = sequence;
@@ -171,7 +177,14 @@ Sdl2ControllerBackend::Sdl2ControllerBackend() {
     // Without this, some Windows focus/compositor blips stop HID updates and axes snap
     // to center until the next report — same "undo every second" symptom after hotplug.
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
-    if (SDL_Init(SDL_INIT_GAMECONTROLLER) != 0) {
+#if defined(__linux__)
+    // SDL's own PS4 driver asks the pad for reports that some Bluetooth pads never
+    // answer, and Linux waits 5 seconds each time. The kernel's driver is not affected.
+    // SDL_JOYSTICK_HIDAPI_PS4=1 in the environment still brings SDL's driver back.
+    SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS4, "0");
+#endif
+    std::lock_guard lock(sdl_lifetime_mutex());
+    if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) {
         throw std::runtime_error(SDL_GetError());
     }
     // Required for SDL_NumJoysticks / device list to update on plug/unplug.
@@ -182,6 +195,7 @@ Sdl2ControllerBackend::Sdl2ControllerBackend() {
 Sdl2ControllerBackend::~Sdl2ControllerBackend() {
     probes_.clear();
     opened_.clear();
+    std::lock_guard lock(sdl_lifetime_mutex());
     SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER);
 }
 

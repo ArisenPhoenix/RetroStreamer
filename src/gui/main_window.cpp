@@ -110,6 +110,9 @@ MainWindow::~MainWindow() {
     client_stop_requested_ = true;
     stop_client();
     stop_client_connect();
+    if (controller_scan_thread_.joinable()) {
+        controller_scan_thread_.join();
+    }
 #ifdef ARCHSTREAMER_HAS_HOST
     release_host_on_close();
 #endif

@@ -1,0 +1,155 @@
+// Joining and connecting from the client's side: which controllers are used, that
+// they are settled before the host is contacted, and that a refused login is reported.
+#include "client/client_app.hpp"
+#include "common/platform/default_platform.hpp"
+#include "common/serialization.hpp"
+
+#include <chrono>
+#include <csignal>
+#include <cstdlib>
+#include <filesystem>
+#include <iostream>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <variant>
+#include <vector>
+
+#include <unistd.h>
+
+using namespace archstreamer;
+
+namespace {
+
+void require(bool ok, const std::string& what) {
+    if (!ok) {
+        throw std::runtime_error(what);
+    }
+}
+
+ControllerDevice pad(const std::string& id, const std::string& path) {
+    ControllerDevice device;
+    device.id = id;
+    device.name = "Pad " + path;
+    device.guid = "same-model";
+    device.path = path;
+    return device;
+}
+
+std::string refusal(const std::vector<ControllerDevice>& devices, const ClientAppConfig& config) {
+    try {
+        (void)choose_controllers(devices, config);
+    } catch (const std::exception& error) {
+        return error.what();
+    }
+    return {};
+}
+
+void test_choosing_controllers() {
+    using Indexes = std::vector<std::size_t>;
+    const auto a = pad("0", "/dev/a");
+    const auto b = pad("1", "/dev/b");
+    ClientAppConfig config;
+    config.filter.requested_players = 1;
+
+    require(!refusal({a}, config).empty(), "nothing is taken unless asked to");
+    config.auto_select_controller = true;
+    require(choose_controllers({a}, config) == Indexes{0}, "the only pad is taken");
+    require(!refusal({}, config).empty(), "no pad");
+    require(!refusal({a, b}, config).empty(), "two pads: the user has to say which");
+
+    config.selected_controllers = {b};
+    require(choose_controllers({a, b}, config) == Indexes{1}, "the selected pad is used");
+    require(choose_controllers({b, a}, config) == Indexes{0}, "also when the order changed");
+    require(refusal({a}, config).find("no longer connected") != std::string::npos, "the selected pad is gone");
+
+    config.filter.requested_players = 2;
+    require(!refusal({a, b}, config).empty(), "two players need two pads");
+    config.selected_controllers = {b, a};
+    require(choose_controllers({a, b}, config) == Indexes{1, 0}, "in player order");
+    config.filter.requested_players = 1;
+    require(choose_controllers({a, b}, config) == Indexes{1}, "no more pads than players");
+
+    ClientAppConfig by_index;
+    by_index.filter.requested_players = 1;
+    by_index.controller_indexes = {1};
+    require(choose_controllers({a, b}, by_index) == Indexes{1}, "command line index");
+    by_index.controller_indexes = {2};
+    require(!refusal({a, b}, by_index).empty(), "index out of range");
+}
+
+std::unique_ptr<TcpListener> listen_somewhere(std::uint16_t& port) {
+    for (port = 47300; port < 47400; ++port) {
+        try {
+            return std::make_unique<TcpListener>(port);
+        } catch (const std::exception&) {
+        }
+    }
+    throw std::runtime_error("no test port available");
+}
+
+/** The host serves one new connection at a time, so nothing slow may follow connecting. */
+void test_controllers_come_before_the_connection() {
+    ClientAppConfig config;
+    const auto listener = listen_somewhere(config.control_port);
+    config.filter.requested_players = 1; // and no controller selected
+    std::string message;
+    try {
+        (void)ClientApp{}.begin_session(config);
+    } catch (const std::exception& error) {
+        message = error.what();
+    }
+    require(message.find("select 1 controller") != std::string::npos, "the join is refused: " + message);
+    require(!listener->accept_for(std::chrono::milliseconds(200)).has_value(), "the host was not bothered");
+}
+
+void test_login(bool accepted) {
+    ClientAppConfig config;
+    const auto listener = listen_somewhere(config.control_port);
+    config.username = "ann";
+    config.password = "secret";
+    std::jthread host([&] {
+        auto stream = listener->accept_for(std::chrono::seconds(5));
+        if (!stream.has_value() || !stream->receive_packet().has_value()) {
+            return;
+        }
+        GameList games;
+        games.catalog_revision = 7;
+        games.games.emplace_back().id = "game";
+        stream->send_packet(serialize_packet(games));
+        (void)stream->receive_packet();
+        stream->send_packet(accepted
+            ? serialize_packet(LobbyPresenceAck{1})
+            : serialize_packet(ErrorPacket{"wrong password"}));
+    });
+    const auto catalog = ClientApp{}.fetch_catalog(config);
+    require(catalog.full_catalog.games.size() == 1, "the games are listed either way");
+    require(catalog.login_error == (accepted ? "" : "wrong password"), "login result: " + catalog.login_error);
+}
+
+} // namespace
+
+int main() {
+    std::signal(SIGPIPE, SIG_IGN);
+    // The catalog is cached under the home directory.
+    const auto home = std::filesystem::temp_directory_path() /
+        ("archstreamer-client-connect-test-" + std::to_string(::getpid()));
+    std::filesystem::create_directories(home);
+    ::setenv("HOME", home.c_str(), 1);
+    ::setenv("XDG_CACHE_HOME", (home / "cache").c_str(), 1);
+    int result = 0;
+    try {
+        test_choosing_controllers();
+        test_controllers_come_before_the_connection();
+        test_login(true);
+        test_login(false);
+        std::cout << "client connect: ok\n";
+    } catch (const std::exception& error) {
+        std::cerr << "FAIL: " << error.what() << '\n';
+        result = 1;
+    }
+    std::error_code ignored;
+    std::filesystem::remove_all(home, ignored);
+    return result;
+}

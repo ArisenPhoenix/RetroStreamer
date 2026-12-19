@@ -654,14 +654,15 @@ void MainWindow::refresh_saves_browser() {
         }
     }
 
-    const auto users = list_save_users(root);
+    const auto users = list_host_users(root);
     const QString previous_user = saves_user_->currentData().toString();
     {
         const QSignalBlocker block(saves_user_);
         saves_user_->clear();
         saves_user_->addItem("All users", QString());
         for (const auto& user : users) {
-            saves_user_->addItem(QString::fromStdString(user), QString::fromStdString(user));
+            const auto name = QString::fromStdString(user.username);
+            saves_user_->addItem(name, name);
         }
         const int idx = saves_user_->findData(previous_user);
         saves_user_->setCurrentIndex(idx >= 0 ? idx : 0);
@@ -903,6 +904,25 @@ void MainWindow::refresh_saves_browser_list() {
         users_in_pending.insert(client.info.username);
     }
 
+    // And everyone else who can log in, or has a folder, without any saves to show.
+    std::unordered_map<std::string, bool> has_folder_by_idle_user;
+    if (system.empty()) {
+        for (const auto& known : list_host_users(root)) {
+            if ((!user.empty() && known.username != user)
+                || users_in_pending.contains(known.username)) {
+                continue;
+            }
+            const auto username_q = QString::fromStdString(known.username);
+            if (!filter.isEmpty() && !username_q.toLower().contains(filter)) {
+                continue;
+            }
+            PendingGameRow row;
+            row.username = username_q;
+            pending.push_back(std::move(row));
+            has_folder_by_idle_user.emplace(known.username, known.has_folder);
+        }
+    }
+
     // Group by user/system for tree construction; header sort reorders siblings after.
     std::sort(pending.begin(), pending.end(), [](const PendingGameRow& a, const PendingGameRow& b) {
         if (a.username != b.username) {
@@ -958,6 +978,16 @@ void MainWindow::refresh_saves_browser_list() {
             user_item->setToolTip(2, tip);
             users_marked_connected.insert(username.toStdString());
             ++connected_shown;
+        } else if (const auto it = has_folder_by_idle_user.find(username.toStdString());
+                   it != has_folder_by_idle_user.end()) {
+            user_item->setText(2, it->second ? QStringLiteral("No saves") : QStringLiteral("No folder"));
+            user_item->setToolTip(
+                2,
+                it->second
+                    ? QStringLiteral("No saves found in this user's folder.")
+                    : QStringLiteral(
+                          "Registered on this host, but without a folder in the save root.\n"
+                          "The folder is made at their next login."));
         }
 
         const bool expand_user = previously_expanded.contains(username)
@@ -996,7 +1026,7 @@ void MainWindow::refresh_saves_browser_list() {
     };
 
     for (const auto& row : pending) {
-        // Connected-only placeholder: user node, no children.
+        // User-only placeholder: user node, no children.
         if (row.display_name.isEmpty() && row.system_key.isEmpty() && !row.active) {
             ensure_user(row.username);
             continue;
@@ -1174,7 +1204,9 @@ void MainWindow::saves_remove_user() {
     }
     if (!confirm_saves_destructive(
             "Remove User",
-            QStringLiteral("Permanently delete all save data for “%1”?").arg(username))) {
+            QStringLiteral(
+                "Remove “%1” from this host and permanently delete all of their save data?")
+                .arg(username))) {
         return;
     }
     try {
@@ -1183,6 +1215,7 @@ void MainWindow::saves_remove_user() {
         append_log(host_log_, QStringLiteral("[users] deleted user %1").arg(username));
         refresh_saves_browser();
     } catch (const std::exception& error) {
+        refresh_saves_browser();
         QMessageBox::warning(this, "Remove User", error.what());
     }
 }

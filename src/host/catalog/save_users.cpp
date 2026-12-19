@@ -5,8 +5,10 @@
 #include "host/catalog/user_credentials.hpp"
 
 #include <algorithm>
+#include <map>
 #include <stdexcept>
 #include <system_error>
+#include <utility>
 
 namespace archstreamer {
 
@@ -34,6 +36,32 @@ std::vector<std::string> list_save_users(const std::filesystem::path& save_root)
     return users;
 }
 
+std::vector<HostUser> list_host_users(const std::filesystem::path& save_root) {
+    return list_host_users(*cadence::make_runtime_store(), save_root);
+}
+
+std::vector<HostUser> list_host_users(
+    cadence::RuntimeStore& store,
+    const std::filesystem::path& save_root) {
+    std::map<std::string, bool> has_folder;
+    for (auto& name : list_save_users(save_root)) {
+        has_folder.emplace(std::move(name), true);
+    }
+    if (store.ensure_ready()) {
+        for (auto& user : store.list_users()) {
+            if (is_save_user_name(user.username)) {
+                has_folder.emplace(std::move(user.username), false);
+            }
+        }
+    }
+    std::vector<HostUser> users;
+    users.reserve(has_folder.size());
+    for (const auto& [name, folder] : has_folder) {
+        users.push_back({name, folder});
+    }
+    return users;
+}
+
 SaveProfile create_save_user(
     const std::filesystem::path& save_root,
     const std::string& username) {
@@ -51,21 +79,33 @@ SaveProfile create_save_user(
 void delete_save_user(
     const std::filesystem::path& save_root,
     const std::string& username) {
+    delete_save_user(*cadence::make_runtime_store(), save_root, username);
+}
+
+void delete_save_user(
+    cadence::RuntimeStore& store,
+    const std::filesystem::path& save_root,
+    const std::string& username) {
     if (!is_save_user_name(username)) {
         throw std::runtime_error("invalid username");
     }
+    if (!store.ensure_ready()) {
+        throw std::runtime_error("the user database is not available; nothing was deleted");
+    }
     const auto path = save_root / username;
-    if (!std::filesystem::exists(path)) {
+    const bool has_folder = std::filesystem::exists(path);
+    if (!has_folder && !store.find_user(username).has_value()) {
         throw std::runtime_error("user not found");
     }
-    std::error_code ec;
-    const auto removed = std::filesystem::remove_all(path, ec);
-    if (ec || removed == 0) {
-        throw std::runtime_error("failed to delete user: " + ec.message());
+    if (has_folder) {
+        std::error_code ec;
+        const auto removed = std::filesystem::remove_all(path, ec);
+        if (ec || removed == 0) {
+            throw std::runtime_error("failed to delete user: " + ec.message());
+        }
     }
-    auto store = cadence::make_runtime_store();
-    if (store->ensure_ready()) {
-        (void)store->delete_user(username);
+    if (!store.delete_user(username)) {
+        throw std::runtime_error("the save data is deleted, but the user is still registered");
     }
 }
 

@@ -3,6 +3,7 @@
 #include "archstreamer/runtime_cadence/file_store.hpp"
 #include "archstreamer/runtime_cadence/user_auth.hpp"
 #include "host/admin/user_controls_db.hpp"
+#include "host/catalog/save_users.hpp"
 #include "host/catalog/user_credentials.hpp"
 
 #include <cstdlib>
@@ -87,6 +88,54 @@ void test_controls_do_not_create_users(const fs::path& root) {
     require(!fs::exists(host.saves / "typo"), "and none is created");
 }
 
+// "ann bob-" for ann with a folder and bob without one.
+std::string listed(Host& host) {
+    std::string out;
+    for (const auto& user : list_host_users(host.store, host.saves)) {
+        out += (out.empty() ? "" : " ") + user.username + (user.has_folder ? "" : "-");
+    }
+    return out;
+}
+
+std::string removal_error(cadence::RuntimeStore& store, const fs::path& saves, const std::string& name) {
+    try {
+        delete_save_user(store, saves, name);
+    } catch (const std::exception& error) {
+        return error.what();
+    }
+    return {};
+}
+
+void test_listing_and_removing(const fs::path& root) {
+    Host host(root);
+    for (const char* name : {"cleo", "ann", "bob"}) {
+        require(host.login(name, "secret", true) == UserAuthResult::Ok, name);
+    }
+    cadence::UserRecord leftover;
+    leftover.username = "template";
+    require(host.store.upsert_user(leftover), "a template registered by an older version");
+    fs::remove_all(host.saves / "bob");
+    fs::create_directories(host.saves / "stray");
+    require(listed(host) == "ann bob- cleo stray", "folders and registrations: " + listed(host));
+
+    require(removal_error(host.store, host.saves, "bob").empty(), "a user without a folder can be removed");
+    require(!host.knows("bob"), "and is no longer registered");
+    require(removal_error(host.store, host.saves, "stray").empty(), "so can a folder without a user");
+    require(removal_error(host.store, host.saves, "cleo").empty(), "and a user with both");
+    require(!host.knows("cleo") && !fs::exists(host.saves / "cleo"), "which removes both");
+    require(host.login("cleo", "secret") == UserAuthResult::RejectedNewUser, "so they cannot log in");
+    require(removal_error(host.store, host.saves, "nobody") == "user not found", "a missing user");
+    require(listed(host) == "ann", "ann is left: " + listed(host));
+
+    // A file where the store wants its directory.
+    std::ofstream(root / "blocked") << "x";
+    cadence::FileRuntimeStore unavailable(root / "blocked" / "store");
+    require(!removal_error(unavailable, host.saves, "ann").empty(), "not without the user database");
+    require(fs::is_directory(host.saves / "ann" / "saves"), "and nothing is deleted then");
+    const auto folders = list_host_users(unavailable, host.saves);
+    require(folders.size() == 1 && folders[0].username == "ann", "the folders are still listed");
+}
+
 void test_messages() {
     const auto unknown = user_auth_error(UserAuthResult::RejectedNewUser);
     require(unknown.find("new users") != std::string::npos, "says that new users are not allowed");
@@ -105,6 +154,7 @@ int main() {
         test_unknown_names(root / "unknown");
         test_older_profiles(root / "older");
         test_controls_do_not_create_users(root / "controls");
+        test_listing_and_removing(root / "listing");
         test_messages();
         std::cout << "user login: ok\n";
     } catch (const std::exception& error) {

@@ -265,7 +265,6 @@ void test_users(const fs::path& root) {
         require_refused([&] { create_save_user(root, name); }, name);
         require_refused([&] { delete_save_user(root, name); }, name);
     }
-    require_refused([&] { delete_save_user(root, "nobody"); }, "a missing user");
     require(fs::is_directory(root / "template"), "template stays");
 }
 

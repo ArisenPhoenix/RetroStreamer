@@ -715,6 +715,9 @@ if(ARCHSTREAMER_BUILD_HOST)
             set_tests_properties(emulator_ipc PROPERTIES TIMEOUT 15)
             add_executable(save_manager_test tests/save_manager_test.cpp)
             target_link_libraries(save_manager_test PRIVATE archstreamer_catalog)
+            # Away from archstreamer_cadence, which it would otherwise start and leave running.
+            set_target_properties(save_manager_test PROPERTIES
+                RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
             add_test(NAME save_manager COMMAND save_manager_test)
             set_tests_properties(save_manager PROPERTIES TIMEOUT 30)
             add_executable(user_login_test tests/user_login_test.cpp)

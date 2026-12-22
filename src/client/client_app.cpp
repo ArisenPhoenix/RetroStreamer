@@ -326,7 +326,8 @@ ClientRunResult ClientApp::join_session(
         throw std::runtime_error("username must be 1-64 characters and contain only letters, numbers, underscores, or hyphens");
     }
     if (!valid_player_count(config.filter.requested_players)) {
-        throw std::runtime_error("requested players must be 0, 1, or 2");
+        throw std::runtime_error(
+            "requested players must be 0 to " + std::to_string(MaxPlayersPerClient));
     }
     if (config.role == ClientParticipantRole::Viewer && config.filter.requested_players != 0) {
         throw std::runtime_error("viewer clients cannot request player seats");
@@ -532,22 +533,26 @@ ClientRunResult ClientApp::join_session(
         config.input_port.has_value() &&
         config.filter.requested_players > 0 &&
         result.client_id.has_value();
+    const auto keyboard_enabled = [&config, live = callbacks.send_keyboard] {
+        return live != nullptr ? live->load(std::memory_order_relaxed) : config.send_keyboard;
+    };
     // Viewers request 0 pads but still need remoted keyboard (Space=FF hold; P→EmulatorControl).
-    const bool want_keyboard =
+    const bool can_send_keyboard =
         config.input_port.has_value() &&
-        config.send_keyboard &&
+        (config.send_keyboard || callbacks.send_keyboard != nullptr) &&
         result.client_id.has_value();
+    const bool want_keyboard = can_send_keyboard && keyboard_enabled();
     const bool want_touch =
         config.input_port.has_value() &&
         callbacks.ds_touch != nullptr &&
         result.client_id.has_value();
-    if (want_pads || want_keyboard || want_touch) {
+    if (want_pads || can_send_keyboard || want_touch) {
         input_sender.emplace(*result.client_id, session.udp_session_token());
         input_socket.emplace();
         // Build the poller on the session worker thread so status lands in the GUI log
         // (the input thread must not touch Qt widgets).
         std::unique_ptr<KeyboardPoller> keyboard_poller;
-        if (config.send_keyboard) {
+        if (want_keyboard) {
             keyboard_poller = std::make_unique<KeyboardPoller>();
             if (callbacks.on_status) {
                 callbacks.on_status(keyboard_poller->backend_status());
@@ -573,6 +578,8 @@ ClientRunResult ClientApp::join_session(
             &input_socket,
             &config,
             want_pads,
+            can_send_keyboard,
+            keyboard_enabled,
             controller_map_prefs = callbacks.controller_map_prefs,
             emulator_control = callbacks.emulator_control,
             soft_keyboard = callbacks.soft_keyboard,
@@ -589,9 +596,11 @@ ClientRunResult ClientApp::join_session(
             bool ff_held_stable = false;
             int ff_hold_ticks = 0;
             bool keyboard_pad_active_sent = false;
+            int keyboard_release_ticks = 0;
             std::array<ControllerMapApplyState, MaxPlayersPerClient> map_apply_states{};
             constexpr auto kInputTick = std::chrono::milliseconds(4);
             constexpr int kChangeCopies = 3;
+            constexpr int kKeyboardReleaseTicks = 50;
             while (!input_stop.load(std::memory_order_relaxed)) {
                 const auto tick_start = std::chrono::steady_clock::now();
                 ControllerMapProfile map_profile{};
@@ -603,7 +612,25 @@ ClientRunResult ClientApp::join_session(
                 KeyboardState keyboard_wire{};
                 bool have_keyboard_sample = false;
                 std::uint32_t keyboard_pad_buttons = 0;
-                if (config.send_keyboard && keyboard_poller) {
+                const bool send_keyboard = can_send_keyboard && keyboard_enabled();
+                if (send_keyboard && !keyboard_poller) {
+                    keyboard_poller = std::make_unique<KeyboardPoller>();
+                } else if (!send_keyboard && keyboard_poller) {
+                    // Switched off: the F key cannot end its fast-forward any more, and
+                    // keys that are down now would stay down on the host.
+                    keyboard_poller.reset();
+                    prev_p_down = false;
+                    prev_f_down = false;
+                    ff_latched = false;
+                    keyboard_release_ticks = kKeyboardReleaseTicks;
+                }
+                if (send_keyboard) {
+                    keyboard_release_ticks = 0;
+                } else if (keyboard_release_ticks > 0) {
+                    --keyboard_release_ticks;
+                    have_keyboard_sample = true;
+                }
+                if (keyboard_poller) {
                     if (const auto keys = keyboard_poller->poll(); keys.has_value()) {
                         keyboard_wire = *keys;
                         have_keyboard_sample = true;

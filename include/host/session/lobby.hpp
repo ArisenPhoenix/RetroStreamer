@@ -77,6 +77,12 @@ struct SessionClientVideoHealth {
     std::chrono::steady_clock::time_point last_video_reconfigure = {};
     std::uint8_t video_zero_frame_streak = 0;
     std::chrono::steady_clock::time_point last_video_stall_restart = {};
+    /**
+     * Shared-encode restarts this client's stalls triggered with no frame decoded since.
+     * Each one freezes every screen, so a client they do not fix stops triggering them.
+     */
+    std::uint8_t unhelped_stall_restarts = 0;
+    bool stall_restarts_given_up_logged = false;
     std::chrono::steady_clock::time_point last_decode_pressure_log = {};
     std::uint16_t decode_queue_p95_ms = ViewerHeartbeatLatencyUnknownMs;
     std::uint16_t decode_queue_max_ms = ViewerHeartbeatLatencyUnknownMs;
@@ -138,6 +144,13 @@ struct SessionStreamState {
 struct SessionGameState {
     GameId selected_game_id;
     GameSessionMode session_mode = GameSessionMode::SinglePlayer;
+    /**
+     * Multiplayer: how many players the game takes (its max_players, capped at the
+     * ports a slot has). The emulator is launched with a pad on every one of these
+     * ports, so players who arrive after the start can take a free one. 0 = only the
+     * seats assigned at launch.
+     */
+    std::uint8_t player_capacity = 0;
     std::string save_username;
     std::string system_key;
     // Multi-disc playlist state (from launched .m3u); empty when not applicable.
@@ -225,7 +238,12 @@ SessionPlan gather_session_clients(
     std::filesystem::path art_root = {},
     std::optional<SessionClientConnection> first_client = std::nullopt,
     std::filesystem::path save_root = {},
-    bool allow_new_users = false);
+    bool allow_new_users = false,
+    // A Singleplayer hello that arrives while players are gathered for Multiplayer is
+    // not for this game: hand it (authenticated) back to the lobby instead of refusing it.
+    std::function<void(TcpStream, ClientHello)> divert_singleplayer = {},
+    // Answers ActiveSessionInfoRequest during the wait; unset = "nothing running".
+    std::function<ActiveSessionInfo()> session_info = {});
 
 /** Assign seats, send HostWelcome/SeatAssignment/SessionReady, set save_username. */
 void finalize_session_plan_ready(SessionPlan& plan);

@@ -21,7 +21,32 @@ ClientId next_session_client_id(const SessionPlan& plan) {
     return next_id;
 }
 
-SessionClientConnection* disconnected_player_for_reconnect(SessionPlan& plan, const ClientHello& hello) {
+namespace {
+
+// Android heartbeats every second; this many seconds without one means the device
+// behind a still-Connected seat is gone even if its socket has not said so.
+constexpr auto kLiveSeatQuietFor = std::chrono::seconds(5);
+
+bool has_seat(const SessionPlan& plan, ClientId client_id) {
+    return std::any_of(plan.seats.seats.begin(), plan.seats.seats.end(), [&](const PlayerSeat& seat) {
+        return seat.client_id == client_id;
+    });
+}
+
+bool live_seat_can_be_taken_over(const SessionClientConnection& client, std::string_view peer_address) {
+    const auto& seat_address = client.lifecycle.stream.peer_address();
+    if (!peer_address.empty() && !seat_address.empty() && seat_address == peer_address) {
+        return true;
+    }
+    return std::chrono::steady_clock::now() - client.lifecycle.last_seen >= kLiveSeatQuietFor;
+}
+
+} // namespace
+
+SessionClientConnection* disconnected_player_for_reconnect(
+    SessionPlan& plan,
+    const ClientHello& hello,
+    std::string_view peer_address) {
     SessionClientConnection* live = nullptr;
     for (auto& client : plan.clients) {
         if (client.hello.requested_players == 0) {
@@ -34,26 +59,89 @@ SessionClientConnection* disconnected_player_for_reconnect(SessionPlan& plan, co
             continue;
         }
         if (client.lifecycle.connection_state == SessionConnectionState::Disconnected) {
+            // A late player may have been given this seat after its owner left for good;
+            // then they come back as a new player, not into a seat that is not theirs.
+            if (!has_seat(plan, client.info.client_id)) {
+                continue;
+            }
             return &client;
         }
-        if (client.lifecycle.connection_state == SessionConnectionState::Connected) {
+        if (client.lifecycle.connection_state == SessionConnectionState::Connected &&
+            live_seat_can_be_taken_over(client, peer_address)) {
             live = &client;
         }
     }
     return live;
 }
 
+std::vector<RetroArchPort> free_late_player_ports(const SessionPlan& plan) {
+    std::vector<RetroArchPort> ports;
+    if (plan.game.session_mode != GameSessionMode::Multiplayer) {
+        return ports;
+    }
+    const auto gone_for_good = [&](ClientId client_id) {
+        if (client_id == HostClientId) {
+            return false;
+        }
+        // No client yet = a join that claimed the seat and is still attaching.
+        const auto* client = session_client_for(plan, client_id);
+        return client != nullptr &&
+            client->lifecycle.connection_state == SessionConnectionState::Disconnected &&
+            client->lifecycle.reconnect_expired;
+    };
+    for (RetroArchPort port = 0; port < plan.game.player_capacity && port < MaxRetroArchPorts; ++port) {
+        const auto taken = std::any_of(plan.seats.seats.begin(), plan.seats.seats.end(), [&](const PlayerSeat& seat) {
+            return seat.retroarch_port == port && !gone_for_good(seat.client_id);
+        });
+        if (!taken) {
+            ports.push_back(port);
+        }
+    }
+    return ports;
+}
+
+void claim_late_player_seats(SessionPlan& plan, const LiveSessionJoinTarget& target) {
+    auto& seats = plan.seats.seats;
+    LocalPlayerIndex local_player = 0;
+    for (const auto port : target.late_player_ports) {
+        seats.erase(
+            std::remove_if(seats.begin(), seats.end(), [&](const PlayerSeat& seat) {
+                return seat.retroarch_port == port;
+            }),
+            seats.end());
+        seats.push_back(PlayerSeat{target.client_id, local_player++, port});
+    }
+}
+
+void release_seats_of(SessionPlan& plan, ClientId client_id) {
+    auto& seats = plan.seats.seats;
+    seats.erase(
+        std::remove_if(seats.begin(), seats.end(), [&](const PlayerSeat& seat) {
+            return seat.client_id == client_id;
+        }),
+        seats.end());
+}
+
 LiveSessionJoinTarget resolve_live_session_join_target(
     SessionPlan& plan,
     const ClientHello& hello,
-    bool reconnect_requested) {
+    bool reconnect_requested,
+    std::string_view peer_address) {
     LiveSessionJoinTarget target;
     target.client_id = next_session_client_id(plan);
     target.udp_session_token = make_udp_session_token();
     if (reconnect_requested || hello.requested_players > 0) {
-        target.reconnecting_client = disconnected_player_for_reconnect(plan, hello);
+        target.reconnecting_client = disconnected_player_for_reconnect(plan, hello, peer_address);
         if (target.reconnecting_client == nullptr && hello.requested_players > 0) {
-            throw std::runtime_error("active sessions only accept late viewers or reconnecting players");
+            auto free = free_late_player_ports(plan);
+            if (plan.game.session_mode != GameSessionMode::Multiplayer) {
+                throw std::runtime_error("active sessions only accept late viewers or reconnecting players");
+            }
+            if (free.size() < hello.requested_players) {
+                throw std::runtime_error("this Multiplayer game is full");
+            }
+            free.resize(hello.requested_players);
+            target.late_player_ports = std::move(free);
         }
         if (target.reconnecting_client != nullptr) {
             target.client_id = target.reconnecting_client->info.client_id;
@@ -139,6 +227,8 @@ void reset_reconnected_session_client(
     // add_client restarts the shared encode; arm stall recovery window.
     client.video_health.last_video_reconfigure = std::chrono::steady_clock::now();
     client.video_health.video_zero_frame_streak = 0;
+    client.video_health.unhelped_stall_restarts = 0;
+    client.video_health.stall_restarts_given_up_logged = false;
     if (!endpoint.video_uri.empty() || !endpoint.audio_uri.empty()) {
         client.media.endpoint = endpoint;
     } else {

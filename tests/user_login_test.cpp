@@ -5,11 +5,13 @@
 #include "host/admin/user_controls_db.hpp"
 #include "host/catalog/save_users.hpp"
 #include "host/catalog/user_credentials.hpp"
+#include "host/emulators/save_profile.hpp"
 
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 
@@ -56,8 +58,8 @@ void test_unknown_names(const fs::path& root) {
     require(!host.knows("anne"), "does not make it one either");
 
     // Ann's profile brought the template with it.
-    require(fs::is_directory(host.saves / "template"), "there is a template");
-    require(!host.knows("template"), "which is no user");
+    require(fs::is_directory(user_template_directory() / "saves"), "there is a template");
+    require(!fs::exists(host.saves / "template"), "which is not among the users");
     require(host.login("template", std::string(DefaultUserPassword)) == UserAuthResult::RejectedNewUser, "and cannot log in");
     require(host.login("template", "secret", true) == UserAuthResult::RejectedNewUser, "nor become one");
 
@@ -69,6 +71,39 @@ void test_unknown_names(const fs::path& root) {
     require(fs::is_directory(host.saves / "ann" / "saves"), "and gets a folder again");
 
     require(host.login("anne", "secret", true) == UserAuthResult::Ok, "new users allowed: the name is free");
+}
+
+void test_old_template(const fs::path& root) {
+    const auto write = [](const fs::path& path, const std::string& text) {
+        fs::create_directories(path.parent_path());
+        std::ofstream(path) << text;
+    };
+    const auto read = [](const fs::path& path) {
+        std::ifstream in(path);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    Host host(root);
+    fs::remove_all(user_template_directory());
+    write(host.saves / "template" / "saves" / "start.srm", "customized");
+    write(host.saves / "old" / "saves" / "start.srm", "own");
+    cadence::UserRecord registered;
+    registered.username = "template";
+    require(host.store.upsert_user(registered), "registered by an older version");
+
+    require(host.login("eve", "secret", true) == UserAuthResult::Ok, "a new user");
+    require(!fs::exists(host.saves / "template"), "the old template is moved");
+    require(read(user_template_directory() / "saves" / "start.srm") == "customized", "as it was");
+    require(read(host.saves / "eve" / "saves" / "start.srm") == "customized", "and used for the new user");
+    require(read(host.saves / "old" / "saves" / "start.srm") == "own", "other users keep their files");
+    require(!host.knows("template"), "it is no longer registered");
+    require(host.login("eve", "secret") == UserAuthResult::Ok && !host.knows("template"), "and stays that way");
+
+    // Another save root, or an older version that ran in between, has one too.
+    write(host.saves / "template" / "saves" / "start.srm", "another");
+    adopt_old_user_template(host.saves);
+    require(read(user_template_directory() / "saves" / "start.srm") == "customized", "the first one stays");
+    require(read(host.saves / "template" / "saves" / "start.srm") == "another", "and the other is not lost");
+    require(host.login("eve", "secret") == UserAuthResult::Ok && !host.knows("template"), "nor is it a user");
 }
 
 void test_older_profiles(const fs::path& root) {
@@ -152,6 +187,7 @@ int main() {
     int result = 0;
     try {
         test_unknown_names(root / "unknown");
+        test_old_template(root / "template");
         test_older_profiles(root / "older");
         test_controls_do_not_create_users(root / "controls");
         test_listing_and_removing(root / "listing");

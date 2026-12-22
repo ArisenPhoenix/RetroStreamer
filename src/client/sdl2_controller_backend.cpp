@@ -225,7 +225,8 @@ std::vector<ControllerDevice> Sdl2ControllerBackend::list_devices() const {
 
 void Sdl2ControllerBackend::open_selected(const std::vector<std::string>& device_ids) {
     if (device_ids.size() > MaxPlayersPerClient) {
-        throw std::runtime_error("client can select at most two controllers");
+        throw std::runtime_error(
+            "client can select at most " + std::to_string(MaxPlayersPerClient) + " controllers");
     }
 
     probes_.clear();

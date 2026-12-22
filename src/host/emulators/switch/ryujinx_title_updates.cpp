@@ -463,7 +463,7 @@ void migrate_registered_from_legacy_user_addons(
                 continue;
             }
             const auto username = user_entry.path().filename().string();
-            if (username.empty() || username == "template" || username.front() == '.') {
+            if (username.empty() || username.front() == '.') {
                 continue;
             }
             scan_addons_root(user_entry.path() / "switch" / "addons");

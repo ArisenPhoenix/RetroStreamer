@@ -41,6 +41,7 @@ import com.archstreamer.client.protocol.DsScreenLayout
 import com.archstreamer.client.protocol.EmulatorControlAction
 import com.archstreamer.client.protocol.EmulatorControlState
 import com.archstreamer.client.protocol.GameInfo
+import com.archstreamer.client.protocol.GameSessionMode
 import com.archstreamer.client.protocol.LinkAction
 import com.archstreamer.client.protocol.LinkStatus
 import com.archstreamer.client.protocol.MediaQualityTier
@@ -1469,7 +1470,7 @@ fun clearBackMenuChromeFocus() {
                     }
                 }
             NavDir.Left ->
-                if (here !is GamesRow.Filter && snap.games.filter.isNotEmpty()) {
+                if ((here is GamesRow.Header || here is GamesRow.Entry) && snap.games.filter.isNotEmpty()) {
                     updateGames { copy(cursorKey = GamesRow.FILTER_KEY) }
                 } else {
                     if (inputPolicy().useTvPlayMenu) {
@@ -1482,12 +1483,13 @@ fun clearBackMenuChromeFocus() {
         return true
     }
 
-    /** Select: type in the filter, open or close a group, or start the game. */
+    /** Select: flip Multiplayer, type in the filter, open or close a group, or start the game. */
     private fun onGamesActivate(): Boolean {
         val snap = _state.value
         val rows = gamesRows(snap.games)
         when (val here = gamesCursor(rows, snap.games.cursorKey)) {
             null -> return false
+            is GamesRow.Multiplayer -> setMultiplayer(!snap.games.multiplayer)
             is GamesRow.Filter -> {
                 updateGames { copy(filterEditing = true) }
                 _menuEffects.tryEmit(MenuEffect.FocusField(GamesRow.FILTER_KEY))
@@ -1518,6 +1520,18 @@ fun clearBackMenuChromeFocus() {
         val typed = printableTextChar(event.unicodeChar) ?: return false
         if (down) onFilterChange(snap.games.filter + typed)
         return true
+    }
+
+    /**
+     * The Multiplayer switch on the Games pane. On, games start in Multiplayer with this
+     * phone as one player, and the list keeps only games that take two or more.
+     */
+    fun setMultiplayer(enabled: Boolean) {
+        val snap = _state.value
+        // A start under way already sent its mode; flipping now would only mislead.
+        if (snap.busy || snap.games.multiplayer == enabled) return
+        updateGames { copy(multiplayer = enabled) }
+        logControl("games multiplayer=$enabled")
     }
 
     /** The Games filter gained or lost IME focus (touch, or [MenuEffect.FocusField]). */
@@ -3769,9 +3783,20 @@ fun clearBackMenuChromeFocus() {
      * Keyboard P: one-shot pause toggle on the host (F5 / PAUSE_TOGGLE).
      * Updates local paused UI as a mirror only — does not send absolute On/Off.
      */
+    /**
+     * Multiplayer games are never paused: one player's menu would stop everyone's game.
+     * The host refuses it too; skipping it here keeps the UI from showing "paused".
+     */
+    private fun pauseAllowed(): Boolean =
+        session?.ready?.sessionMode != GameSessionMode.Multiplayer
+
     fun triggerPauseToggle() {
         if (!_state.value.playing) return
         val active = session ?: return
+        if (!pauseAllowed()) {
+            ClientFileLog.append("emuControl PauseToggle skipped (Multiplayer)")
+            return
+        }
         menuPauseJob?.cancel()
         menuPauseJob = null
         val next = !_state.value.gameOptions.paused
@@ -3805,6 +3830,10 @@ fun clearBackMenuChromeFocus() {
     ) {
         if (!_state.value.playing) return
         val active = session ?: return
+        if (pause == true && !pauseAllowed()) {
+            ClientFileLog.append("emuControl pause skipped (Multiplayer)")
+            return
+        }
         if (pause != null) {
             lastSentMenuPause = pause
             updateGameOptions { copy(paused = pause) }
@@ -4231,10 +4260,22 @@ fun clearBackMenuChromeFocus() {
         }
         if (!prepareControllerForPlay()) return
         snap = _state.value
+        // Reclaiming a held seat must repeat the mode that seat was taken in, whatever the
+        // switch says now; the host matches reconnects on game and mode.
+        val sessionMode = when {
+            snap.games.reconnectHintGameId == game.id -> snap.games.lastStartMode
+            snap.games.multiplayer -> GameSessionMode.Multiplayer
+            else -> GameSessionMode.SinglePlayer
+        }
+        val startingStatus = if (sessionMode == GameSessionMode.Multiplayer) {
+            "Waiting for another player to start ${game.title()} in Multiplayer…"
+        } else {
+            "Starting ${game.title()}…"
+        }
 
         viewModelScope.launch {
             _state.update {
-                it.copy(busy = true, status = "Starting ${game.title()}…", games = it.games.copy(selected = game), session = it.session.copy(softKeyboard = null))
+                it.copy(busy = true, status = startingStatus, games = it.games.copy(selected = game, lastStartMode = sessionMode), session = it.session.copy(softKeyboard = null))
             }
             runCatching {
                 withContext(Dispatchers.IO) {
@@ -4262,6 +4303,7 @@ fun clearBackMenuChromeFocus() {
                                 username,
                                 password,
                                 game,
+                                sessionMode = sessionMode,
                                 receiveAudio = snap.stream.receiveAudio,
                                 displayLayout = DisplayLayoutPreference.Landscape.id,
                                 controllerName = if (usePad) {

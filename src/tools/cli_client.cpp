@@ -268,7 +268,8 @@ SessionClientCliArgs SessionClientCli::parse(int argc, char** argv) const {
         throw std::runtime_error("not enough --controller values for requested players");
     }
     if (args.controller_indexes.size() > MaxPlayersPerClient) {
-        throw std::runtime_error("client can select at most two controllers");
+        throw std::runtime_error(
+            "client can select at most " + std::to_string(MaxPlayersPerClient) + " controllers");
     }
 
     return args;

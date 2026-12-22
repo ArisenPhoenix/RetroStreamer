@@ -43,6 +43,7 @@ constexpr auto kPostReconfigureStallGrace = std::chrono::seconds(12);
 // Only watch for a never-recovered cutover — not two minutes of idle hiccups.
 constexpr auto kPostReconfigureStallWindow = std::chrono::seconds(45);
 constexpr auto kVideoStallRestartInterval = std::chrono::seconds(30);
+constexpr std::uint8_t kMaxUnhelpedStallRestarts = 2;
 constexpr auto kDecodePressureLogInterval = std::chrono::seconds(5);
 constexpr std::uint16_t kTvDecodePressureP95Ms = 200;
 // Auto must not walk into High/Very-High: each step still costs a dual-stream
@@ -109,6 +110,14 @@ void sync_applied_from_branch_decision(
     client.stream_preferences.applied_feel = media_stream_feel_for_settings(decision.settings);
     client.stream_preferences.applied_bitrate = media_stream_bitrate_for_settings(decision.settings);
     client.stream_preferences.applied_fps = media_stream_fps_for_framerate(decision.settings.framerate);
+}
+
+/** One client on one trunk stream: its warm staging encode can simply be promoted. */
+bool fanout_is_trunk_only_promote(const StreamFanoutPlan& fanout) {
+    return fanout.streams.size() == 1 &&
+        fanout.streams.front().is_trunk &&
+        fanout.branches.size() == 1 &&
+        fanout.branches.front().action == StreamBranchAction::TakeTrunk;
 }
 
 void sync_all_applied_from_fanout(SessionPlan& plan, const StreamFanoutPlan& fanout) {
@@ -509,6 +518,8 @@ bool SessionVideoController::recover_stalled_video_if_needed(
     const ViewerHeartbeat& heartbeat) {
     if (heartbeat.frames_decoded_delta > 0) {
         client.video_health.video_zero_frame_streak = 0;
+        client.video_health.unhelped_stall_restarts = 0;
+        client.video_health.stall_restarts_given_up_logged = false;
         return false;
     }
     // Warm cutover / pending URI: zero frames on the old or new path are normal.
@@ -558,40 +569,42 @@ bool SessionVideoController::recover_stalled_video_if_needed(
         now - client.video_health.last_video_stall_restart < kVideoStallRestartInterval) {
         return false;
     }
+    // A restart blanks every screen for seconds. When the last ones did not bring this
+    // client a single frame, the problem is on its side: stop freezing everyone else.
+    if (client.video_health.unhelped_stall_restarts >= kMaxUnhelpedStallRestarts) {
+        if (!client.video_health.stall_restarts_given_up_logged) {
+            client.video_health.stall_restarts_given_up_logged = true;
+            std::cerr
+                << "Session video: " << session_client_label(client) << " still shows no frames after "
+                << static_cast<int>(client.video_health.unhelped_stall_restarts)
+                << " restarts; not restarting the shared encode for it again until it decodes\n";
+        }
+        return false;
+    }
+    ++client.video_health.unhelped_stall_restarts;
 
     std::cerr
         << "Session video post-reconfigure stall on " << session_client_label(client)
         << " (" << static_cast<int>(client.video_health.video_zero_frame_streak)
         << " zero-frame heartbeats, loss=" << heartbeat.loss_permille
         << "‰); restarting shared media fanout\n";
-    if (!media_server_.reconfigure_shared_video(plan_.stream.video_settings)) {
+    // Keep everyone on the branch they asked for: forcing all clients onto the trunk
+    // gave a phone on 1.5 Mbps the 25 Mbps stream another player wanted.
+    const bool kept_layout = media_server_.restart_video_keeping_layout();
+    if (!kept_layout && !media_server_.reconfigure_shared_video(plan_.stream.video_settings)) {
         return false;
+    }
+    // The restart stopped every staging encode; their warm-ups cannot finish now.
+    for (auto& other : plan_.clients) {
+        if (other.video_cutover.pending_video_uri.has_value()) {
+            clear_cutover(other);
+        }
     }
     if (media_server_.restart_shared_audio()) {
         std::cerr << "Session audio fanout restarted after video stall\n";
     }
 
-    // Promote leaves clients on dedicated/staging ports; reconfigure_shared moves
-    // them back to base. Resend MediaEndpoint or they keep listening on a dead port.
-    for (auto& other : plan_.clients) {
-        if (other.lifecycle.connection_state != SessionConnectionState::Connected ||
-            !other.hello.wants_video) {
-            continue;
-        }
-        const auto video_uri = media_server_.current_video_uri(other.info.client_id);
-        if (!video_uri.has_value()) {
-            continue;
-        }
-        auto endpoint = other.media.endpoint.value_or(MediaEndpoint{});
-        if (endpoint.video_uri == *video_uri) {
-            continue;
-        }
-        endpoint.video_uri = *video_uri;
-        send_video_endpoint(other, endpoint);
-        std::cerr
-            << "Stall recovery retargeted video for " << session_client_label(other)
-            << " -> " << *video_uri << '\n';
-    }
+    retarget_moved_clients("Stall recovery");
 
     reset_stall_tracking();
     note_video_rebuilt();
@@ -680,7 +693,11 @@ void SessionVideoController::apply_video_encode(
             << session_client_label(client) << ": " << reason << '\n';
         return;
     case StreamPipelineAction::ReplaceTrunk:
-        if (begin_trunk_replace(client, fanout)) {
+        // A warm-up only pays off when its encode can be promoted as-is. With sample
+        // branches the commit rebuilds the layout anyway, and a staging encode still
+        // running makes every other client's commit rebuild it again — one blackout
+        // per client. Rebuild once now; the others' wants are already in this layout.
+        if (fanout_is_trunk_only_promote(fanout) && begin_trunk_replace(client, fanout)) {
             return;
         }
         [[fallthrough]];
@@ -688,6 +705,7 @@ void SessionVideoController::apply_video_encode(
         if (!apply_layout(fanout)) {
             return;
         }
+        retarget_moved_clients("Layout rebuild");
         std::cerr
             << "Session trunk committed -> "
             << media_stream_size_name(fanout.proposed_size) << "/"
@@ -821,12 +839,7 @@ bool SessionVideoController::finish_trunk_replace(
     const StreamFanoutPlan& fanout,
     const std::string& video_uri,
     std::chrono::milliseconds elapsed) {
-    const bool trunk_only_promote =
-        fanout.streams.size() == 1 &&
-        fanout.streams.front().is_trunk &&
-        fanout.branches.size() == 1 &&
-        fanout.branches.front().action == StreamBranchAction::TakeTrunk;
-    if (trunk_only_promote &&
+    if (fanout_is_trunk_only_promote(fanout) &&
         media_server_.complete_video_tier_cutover(client.info.client_id, video_uri)) {
         // Promote the already-warm encode; client keeps that URI.
         commit_trunk(fanout);
@@ -942,6 +955,30 @@ void SessionVideoController::commit_trunk(const StreamFanoutPlan& fanout) {
     plan_.stream.video_fps = fanout.proposed_fps;
     plan_.stream.video_configured = true;
     sync_all_applied_from_fanout(plan_, fanout);
+}
+
+void SessionVideoController::retarget_moved_clients(std::string_view why) {
+    // Promote leaves clients on dedicated/staging ports; a rebuild moves them back to
+    // base. Resend MediaEndpoint or they keep listening on a dead port.
+    for (auto& other : plan_.clients) {
+        if (other.lifecycle.connection_state != SessionConnectionState::Connected ||
+            !other.hello.wants_video) {
+            continue;
+        }
+        const auto video_uri = media_server_.current_video_uri(other.info.client_id);
+        if (!video_uri.has_value()) {
+            continue;
+        }
+        auto endpoint = other.media.endpoint.value_or(MediaEndpoint{});
+        if (endpoint.video_uri == *video_uri) {
+            continue;
+        }
+        endpoint.video_uri = *video_uri;
+        send_video_endpoint(other, endpoint);
+        std::cerr
+            << why << " retargeted video for " << session_client_label(other)
+            << " -> " << *video_uri << '\n';
+    }
 }
 
 void SessionVideoController::note_video_rebuilt() {

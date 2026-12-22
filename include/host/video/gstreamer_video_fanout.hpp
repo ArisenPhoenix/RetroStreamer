@@ -52,6 +52,12 @@ public:
     bool consume_last_layout_rebuilt();
     /** Restart the shared encode on the fallback encoder if it died. True when restarted. */
     bool recover_dead_pipeline();
+    /**
+     * Restart the encode with every client kept on the branch it has now (stall
+     * recovery): staging and dedicated encodes stop, ports go back to base, nobody's
+     * settings change. False when there is nothing to restart.
+     */
+    bool restart_current_layout();
 
     // Legacy dual-stream API — warm probe for trunk replace; commit uses shared restart.
     std::optional<std::string> begin_tier_cutover(

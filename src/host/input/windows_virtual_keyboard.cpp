@@ -185,6 +185,9 @@ void VirtualKeyboard::set_paused(bool want_paused, bool force) {
     if (!plugged_) {
         return;
     }
+    if (want_paused && !pause_allowed_) {
+        return; // Multiplayer: one player's pause would stop everyone.
+    }
     // F5 is a toggle: tap only when desired state differs from cache. force must
     // not re-tap on a match (inverts). RetroArch can still absolute-set below.
     if (want_paused == paused_) {
@@ -289,6 +292,9 @@ void VirtualKeyboard::trigger_screen_swap() {
 void VirtualKeyboard::trigger_pause_toggle() {
     if (!plugged_) {
         return;
+    }
+    if (!pause_allowed_) {
+        return; // Multiplayer: one player's pause would stop everyone.
     }
     if (switch_style_hotkeys_ || melonds_style_hotkeys_) {
         tap_vk(VK_F5);

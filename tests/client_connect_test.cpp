@@ -1,14 +1,18 @@
 // Joining and connecting from the client's side: which controllers are used, that
-// they are settled before the host is contacted, and that a refused login is reported.
+// they are settled before the host is contacted, that a refused login is reported, and
+// that the keyboard can be switched on and off during a session.
 #include "client/client_app.hpp"
+#include "client/remoted_keyboard_source.hpp"
 #include "common/platform/default_platform.hpp"
 #include "common/serialization.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -128,6 +132,119 @@ void test_login(bool accepted) {
     require(catalog.login_error == (accepted ? "" : "wrong password"), "login result: " + catalog.login_error);
 }
 
+bool within(std::chrono::milliseconds time, const std::function<bool()>& done) {
+    const auto deadline = std::chrono::steady_clock::now() + time;
+    while (!done()) {
+        if (std::chrono::steady_clock::now() >= deadline) {
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    return true;
+}
+
+/** Only looks at Esc and F, as a real keyboard on this machine is read as well. */
+void test_keyboard_switch() {
+    using namespace std::chrono_literals;
+    ClientAppConfig config;
+    const auto listener = listen_somewhere(config.control_port);
+    // Goes with the TCP port, which is ours alone: UDP ports can be bound twice.
+    UdpSocket input;
+    config.input_port = static_cast<std::uint16_t>(config.control_port + 100);
+    input.bind_any(*config.input_port);
+    input.set_nonblocking(true);
+    config.username = "ann";
+    config.role = ClientParticipantRole::Viewer;
+    config.filter.requested_players = 0;
+    config.wants_video = false;
+    config.wants_audio = false;
+    config.send_keyboard = false;
+
+    std::atomic<bool> stop{false};
+    std::jthread host([&] {
+        auto stream = listener->accept_for(5s);
+        if (!stream.has_value()) {
+            return;
+        }
+        GameList games;
+        games.games.emplace_back().id = "game";
+        stream->send_packet(serialize_packet(games));
+        (void)stream->receive_packet();
+        HostWelcome welcome;
+        welcome.client_id = 1;
+        stream->send_packet(serialize_packet(welcome));
+        stream->send_packet(serialize_packet(SeatAssignment{}));
+        stream->send_packet(serialize_packet(SessionReady{"game"}));
+        stream->send_packet(serialize_packet(SessionStarting{"game"}));
+        while (!stop) {
+            std::this_thread::sleep_for(5ms);
+        }
+    });
+
+    ClientAppCallbacks callbacks;
+    callbacks.send_keyboard = std::make_shared<std::atomic<bool>>(false);
+    callbacks.emulator_control = std::make_shared<EmulatorControlBridge>();
+    std::atomic<bool> started{false};
+    callbacks.on_session_starting = [&](const SessionStarting&) { started = true; };
+    std::string failure;
+    std::jthread client([&] {
+        try {
+            (void)ClientApp{}.run_session(config, [&] { return stop.load(); }, callbacks);
+        } catch (const std::exception& error) {
+            failure = error.what();
+        }
+    });
+    struct Stop {
+        std::atomic<bool>& stop;
+        ~Stop() { stop = true; }
+    } stop_first{stop};
+
+    auto& keys = GuiFocusRemotedKeyboardSource::instance();
+    int packets = 0;
+    std::uint32_t held = 0;
+    const auto receive = [&] {
+        while (const auto bytes = input.receive()) {
+            const auto payload = deserialize_packet(*bytes);
+            if (const auto* keyboard = std::get_if<KeyboardInput>(&payload); keyboard != nullptr) {
+                ++packets;
+                held = keyboard->state.keys;
+            }
+        }
+    };
+    const auto fast_forward = [&] {
+        std::lock_guard lock(callbacks.emulator_control->mutex);
+        return callbacks.emulator_control->want_fast_forward;
+    };
+    const auto silent = [&] {
+        receive();
+        packets = 0;
+        return !within(150ms, [&] { receive(); return packets > 0; });
+    };
+
+    require(within(5s, [&] { return started.load(); }), "the session starts");
+    keys.set_key_down(KeyEscape, true);
+    require(silent(), "joined with the keyboard off: nothing is sent");
+
+    *callbacks.send_keyboard = true;
+    require(within(2s, [&] { receive(); return packets > 0; }), "switched on during the session");
+    keys.set_key_down(KeyEscape, true);
+    keys.set_key_down(KeyF, true);
+    require(within(2s, [&] { receive(); return (held & KeyEscape) != 0; }), "keys are sent");
+    require(within(2s, fast_forward), "F starts fast-forward");
+    keys.set_key_down(KeyF, false);
+
+    *callbacks.send_keyboard = false;
+    require(within(2s, [&] { receive(); return held == 0; }), "switched off: the held key is released");
+    require(within(2s, [&] { return !fast_forward(); }), "and fast-forward ends");
+    std::this_thread::sleep_for(400ms);
+    require(silent(), "then nothing is sent, though the key is still down");
+    keys.set_keys(0);
+
+    stop = true;
+    client.join();
+    require(failure.empty(), "the session ran: " + failure);
+}
+
 } // namespace
 
 int main() {
@@ -144,6 +261,7 @@ int main() {
         test_controllers_come_before_the_connection();
         test_login(true);
         test_login(false);
+        test_keyboard_switch();
         std::cout << "client connect: ok\n";
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';

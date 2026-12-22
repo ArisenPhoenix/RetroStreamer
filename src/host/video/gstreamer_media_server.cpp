@@ -193,6 +193,10 @@ bool GStreamerMediaServer::consume_video_layout_rebuilt() {
     return video_fanout_->consume_last_layout_rebuilt();
 }
 
+bool GStreamerMediaServer::restart_video_keeping_layout() {
+    return video() && video_fanout_->restart_current_layout();
+}
+
 bool GStreamerMediaServer::recover_dead_video() {
     return video() && video_fanout_->recover_dead_pipeline();
 }

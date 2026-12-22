@@ -20,6 +20,11 @@ sealed interface GamesRow {
     /** Identity the cursor is kept by, so it survives a rebuild of the list. */
     val key: String
 
+    /** The Multiplayer switch, pinned above the filter. */
+    data object Multiplayer : GamesRow {
+        override val key = MULTIPLAYER_KEY
+    }
+
     /** The filter field, pinned above the list and reached by moving up off the top. */
     data object Filter : GamesRow {
         override val key = FILTER_KEY
@@ -35,21 +40,28 @@ sealed interface GamesRow {
 
     companion object {
         const val FILTER_KEY = "games-filter"
+        const val MULTIPLAYER_KEY = "games-multiplayer"
     }
 }
 
 /**
- * Every row the Games pane draws, filter first.
+ * Every row the Games pane draws: the Multiplayer switch, then the filter, then the groups.
  *
  * Navigation and rendering both read this, so the cursor cannot land somewhere the pane
- * does not draw.
+ * does not draw. With Multiplayer on, only games the host can run for two or more
+ * players are listed, Recents included.
  */
 fun gamesRows(games: GamesState): List<GamesRow> {
     val needle = games.filter.trim().lowercase()
-    val matches = if (needle.isEmpty()) {
-        games.items
+    val playable = if (games.multiplayer) {
+        games.items.filter { it.playableInMultiplayer() }
     } else {
-        games.items.filter { it.matches(needle) }
+        games.items
+    }
+    val matches = if (needle.isEmpty()) {
+        playable
+    } else {
+        playable.filter { it.matches(needle) }
     }
     val byId = matches.associateBy { it.id }
     val recents = games.recentGameIds.mapNotNull { byId[it] }
@@ -58,6 +70,7 @@ fun gamesRows(games: GamesState): List<GamesRow> {
         .toList()
         .sortedBy { it.first.lowercase() }
     return buildList {
+        add(GamesRow.Multiplayer)
         add(GamesRow.Filter)
         if (recents.isNotEmpty()) {
             addGroup(RECENTS_GROUP, recents, games.expandedSystems)
@@ -80,11 +93,12 @@ private fun MutableList<GamesRow>.addGroup(
  * Where the cursor is.
  *
  * With nothing chosen yet it sits on the first group — Recents when there is one — rather
- * than on the filter, so entering the pane lands on something worth pressing.
+ * than on the switch or the filter, so entering the pane lands on something worth pressing.
  */
 fun gamesCursor(rows: List<GamesRow>, cursorKey: String?): GamesRow? =
     rows.firstOrNull { it.key == cursorKey }
-        ?: rows.firstOrNull { it !is GamesRow.Filter }
+        ?: rows.firstOrNull { it is GamesRow.Header || it is GamesRow.Entry }
+        ?: rows.firstOrNull { it is GamesRow.Filter }
         ?: rows.firstOrNull()
 
 /**
@@ -99,6 +113,9 @@ fun stepGamesCursor(rows: List<GamesRow>, cursorKey: String?, dir: NavDir): Game
     val stepped = if (dir == NavDir.Up) at - 1 else at + 1
     return rows[(stepped + rows.size) % rows.size]
 }
+
+/** Same rule as the desktop client's Multiplayer filter (game_filter.cpp). */
+fun GameInfo.playableInMultiplayer(): Boolean = supportsMultiplayer && maxPlayers >= 2
 
 private fun GameInfo.matches(needle: String): Boolean =
     title().lowercase().contains(needle) ||

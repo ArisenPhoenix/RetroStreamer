@@ -26,7 +26,8 @@ void ControllerManager::select_viewer_only() {
 
 void ControllerManager::select_controllers(std::vector<SelectedController> selected) {
     if (selected.size() > MaxPlayersPerClient) {
-        throw std::runtime_error("client can select at most two controllers");
+        throw std::runtime_error(
+            "client can select at most " + std::to_string(MaxPlayersPerClient) + " controllers");
     }
 
     for (std::size_t i = 0; i < selected.size(); ++i) {

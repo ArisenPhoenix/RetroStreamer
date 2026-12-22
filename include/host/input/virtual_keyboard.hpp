@@ -87,6 +87,12 @@ public:
      */
     void trigger_pause_toggle();
     void release_all();
+    /**
+     * Multiplayer turns this off: one player pausing (or opening RetroArch's menu,
+     * which pauses too) would freeze the game for everyone. Unpausing stays allowed.
+     */
+    void set_pause_allowed(bool allowed) { pause_allowed_ = allowed; }
+    bool pause_allowed() const { return pause_allowed_; }
 
 private:
     void apply_xtest_edges(std::uint32_t previous, std::uint32_t next);
@@ -101,6 +107,7 @@ private:
     std::string capture_display_;
     void* display_ = nullptr; // Display*
     bool plugged_ = false;
+    bool pause_allowed_ = true;
     bool has_last_ = false;
     bool logged_ff_ = false;
     bool logged_focus_miss_ = false;

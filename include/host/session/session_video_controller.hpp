@@ -71,6 +71,8 @@ private:
     void send_video_endpoint(SessionClientConnection& client, const MediaEndpoint& endpoint);
     void commit_trunk(const StreamFanoutPlan& fanout);
     /** Restarts every connected client's grace period after a stream rebuild. */
+    /** Resend MediaEndpoint to every client a rebuild moved to another port. */
+    void retarget_moved_clients(std::string_view why);
     void note_video_rebuilt();
     void reset_stall_tracking();
     bool cutover_in_flight(const SessionClientConnection& client) const;

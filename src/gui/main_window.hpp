@@ -370,6 +370,8 @@ private:
     std::shared_ptr<DsTouchBridge> ds_touch_;
     std::shared_ptr<ClientHeartbeatPrefs> heartbeat_prefs_;
     std::shared_ptr<ClientControllerMapPrefs> controller_map_prefs_;
+    // Follows client_send_keyboard_, for the session thread.
+    const std::shared_ptr<std::atomic<bool>> send_keyboard_ = std::make_shared<std::atomic<bool>>(true);
     // Whose map controller_map_prefs_ holds.
     std::string controller_map_username_;
     std::shared_ptr<EmulatorControlBridge> emulator_control_;

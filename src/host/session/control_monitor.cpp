@@ -303,7 +303,11 @@ void SessionControlMonitor::handle_packet(
     } else if (const auto* emu_control = std::get_if<EmulatorControl>(&payload);
                emu_control != nullptr) {
         if (emu_control->client_id == client.info.client_id) {
-            if (emu_control->pause != EmulatorControlState::Unchanged) {
+            // Multiplayer refuses pauses (VirtualKeyboard), so the video side must not
+            // start treating the stream as paused either.
+            const bool pause_refused = plan_.game.session_mode == GameSessionMode::Multiplayer &&
+                emu_control->pause == EmulatorControlState::On;
+            if (emu_control->pause != EmulatorControlState::Unchanged && !pause_refused) {
                 video_.set_emulator_paused(emu_control->pause == EmulatorControlState::On);
             }
             input_router_.apply_emulator_control(*emu_control);

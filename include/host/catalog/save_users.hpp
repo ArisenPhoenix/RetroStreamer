@@ -13,7 +13,7 @@ namespace cadence {
 class RuntimeStore;
 }
 
-/** False for names that are invalid or reserved ("template"). */
+/** False for names that are invalid or reserved ("template", which older versions kept in the save root). */
 bool is_save_user_name(std::string_view username);
 
 /** Usernames with a directory under save_root (excludes template). */

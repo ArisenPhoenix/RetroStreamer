@@ -18,6 +18,19 @@ struct SaveProfile {
 };
 
 std::filesystem::path default_save_profile_root();
+
+/**
+ * What new profiles are copied from: templates/user next to the default save root,
+ * whichever save root is in use.
+ */
+std::filesystem::path user_template_directory();
+
+/**
+ * Move <save_root>/template, where the template was before, to user_template_directory().
+ * Leaves it alone when there is a template already.
+ */
+void adopt_old_user_template(const std::filesystem::path& save_root);
+
 void copy_directory_contents(
     const std::filesystem::path& source,
     const std::filesystem::path& destination);

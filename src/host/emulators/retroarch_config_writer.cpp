@@ -472,6 +472,11 @@ std::filesystem::path write_retroarch_input_override(
             // 64 ms here alone made every button feel a frame late before capture.
             << "audio_latency = \"32\"\n"
             << "video_vsync = \"false\"\n"
+            // With vsync off, audio_sync alone paces frames in bursts as the null sink
+            // drains (8 ms, 25 ms, 8 ms… at 60 fps), which a 60 fps capture turns into
+            // repeated and skipped frames. "Sync to exact content framerate" spaces every
+            // frame by the core's own rate; hold-FF still runs fast.
+            << "vrr_runloop_enable = \"true\"\n"
             << "runahead_enabled = \"false\"\n";
         // framecount_show stays off by default. Clients can request a ticking
         // Frames OSD mid-session via ViewerHeartbeat.show_framecount (SHOW_MSG).

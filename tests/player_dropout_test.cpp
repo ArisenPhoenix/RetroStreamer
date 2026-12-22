@@ -2,6 +2,7 @@
 // multiplayer game still has two players.
 #include "common/serialization.hpp"
 #include "host/host_launch_planner.hpp"
+#include "host/input/seat_manager.hpp"
 #include "host/session/control_monitor.hpp"
 #include "host/session/live_session_join.hpp"
 #include "host/session/lobby.hpp"
@@ -286,6 +287,110 @@ void test_waits_for_others_who_may_return() {
 
 } // namespace
 
+void test_second_device_cannot_take_a_live_seat() {
+    Session session;
+    session.add("ann");
+    session.add("bob");
+    auto& ann = session.plan.clients.front();
+    ann.lifecycle.connection_state = SessionConnectionState::Connected;
+    const auto hello = ann.hello;
+
+    ann.lifecycle.last_seen = std::chrono::steady_clock::now();
+    require(disconnected_player_for_reconnect(session.plan, hello, "192.168.1.50") == nullptr,
+            "ann still heartbeats: a hello from elsewhere under her name is another device");
+    bool refused = false;
+    try {
+        (void)resolve_live_session_join_target(session.plan, hello, true, "192.168.1.50");
+    } catch (const std::exception&) {
+        refused = true;
+    }
+    require(refused, "the join queue refuses it too");
+
+    ann.lifecycle.last_seen = std::chrono::steady_clock::now() - std::chrono::seconds(10);
+    require(disconnected_player_for_reconnect(session.plan, hello, "192.168.1.50") == &ann,
+            "ann's device went quiet: the new connection may take the seat back");
+}
+
+ClientHello late_hello(const std::string& name) {
+    ClientHello hello;
+    hello.username = name;
+    hello.display_name = name;
+    hello.selected_game_id = "game";
+    hello.session_mode = GameSessionMode::Multiplayer;
+    hello.requested_players = 1;
+    return hello;
+}
+
+std::string join_refusal(SessionPlan& plan, const ClientHello& hello) {
+    try {
+        (void)resolve_live_session_join_target(plan, hello, false);
+    } catch (const std::exception& error) {
+        return error.what();
+    }
+    return {};
+}
+
+void test_late_player_takes_a_free_seat() {
+    Session session;
+    session.plan.game.player_capacity = 4;
+    session.add("ann");
+    session.add("bob");
+    session.start();
+    require(launch_plan_for_session(session.plan).players == 4, "a pad waits on every port the game takes");
+    require(free_late_player_ports(session.plan) == std::vector<RetroArchPort>{2, 3}, "ports 3 and 4 are free");
+
+    const auto cat = late_hello("cat");
+    const auto target = resolve_live_session_join_target(session.plan, cat, false);
+    require(target.reconnecting_client == nullptr, "cat is new, not a reconnect");
+    require(target.late_player_ports == std::vector<RetroArchPort>{2}, "cat gets the lowest free port");
+    claim_late_player_seats(session.plan, target);
+    require(find_retroarch_port(session.plan.seats, target.client_id, 0) == RetroArchPort{2}, "cat plays as P3");
+    require(free_late_player_ports(session.plan) == std::vector<RetroArchPort>{3}, "one port left");
+
+    release_seats_of(session.plan, target.client_id);
+    require(free_late_player_ports(session.plan).size() == 2, "a join that failed gives the seat back");
+}
+
+void test_late_players_are_refused_when_there_is_no_seat() {
+    Session full;
+    full.plan.game.player_capacity = 2;
+    full.add("ann");
+    full.add("bob");
+    full.start();
+    require(join_refusal(full.plan, late_hello("cat")) == "this Multiplayer game is full", "two of two seats taken");
+
+    Session solo(GameSessionMode::SinglePlayer);
+    solo.add("ann");
+    solo.start();
+    auto bob = late_hello("bob");
+    bob.session_mode = GameSessionMode::SinglePlayer;
+    require(!join_refusal(solo.plan, bob).empty(), "nobody joins someone else's Singleplayer game as a player");
+    require(launch_plan_for_session(solo.plan).players == 1, "Singleplayer launches its own pad only");
+}
+
+void test_seat_of_a_player_gone_for_good_is_reused() {
+    Session session;
+    session.plan.game.player_capacity = 3;
+    session.add("ann");
+    session.add("bob");
+    session.add("cat");
+    session.start();
+    session.run(kNoWindow);
+    session.lose("ann");
+    require(!session.poll(), "bob and cat carry on");
+    require(free_late_player_ports(session.plan) == std::vector<RetroArchPort>{0}, "ann's port is free once she is gone");
+
+    const auto dan = late_hello("dan");
+    const auto target = resolve_live_session_join_target(session.plan, dan, false);
+    claim_late_player_seats(session.plan, target);
+    require(find_retroarch_port(session.plan.seats, target.client_id, 0) == RetroArchPort{0}, "dan takes P1");
+
+    const auto& ann = session.plan.clients.front();
+    require(disconnected_player_for_reconnect(session.plan, ann.hello) == nullptr,
+            "ann's seat is dan's now: she would come back as a new player");
+    require(join_refusal(session.plan, ann.hello) == "this Multiplayer game is full", "and there is no seat left");
+}
+
 int main() {
     std::signal(SIGPIPE, SIG_IGN); // as host_runner does
     // The monitor records who left; keep that out of the real user's event log.
@@ -304,6 +409,10 @@ int main() {
         {"running game", test_running_game},
         {"leaving", test_leaving_a_running_game},
         {"others may return", test_waits_for_others_who_may_return},
+        {"second device", test_second_device_cannot_take_a_live_seat},
+        {"late player", test_late_player_takes_a_free_seat},
+        {"no seat for late players", test_late_players_are_refused_when_there_is_no_seat},
+        {"seat reused", test_seat_of_a_player_gone_for_good_is_reused},
     };
     int failures = 0;
     for (const auto& [name, test] : tests) {

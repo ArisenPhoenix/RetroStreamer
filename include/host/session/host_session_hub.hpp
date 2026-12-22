@@ -35,8 +35,13 @@ public:
     ActiveSessionSlot* slot_for_client(ClientId client_id);
     const ActiveSessionSlot* slot_for_client(ClientId client_id) const;
 
-    ActiveSessionSlot* slot_for_reconnect(const ClientHello& hello);
+    /** [peer_address] is the new connection's; see disconnected_player_for_reconnect. */
+    ActiveSessionSlot* slot_for_reconnect(const ClientHello& hello, std::string_view peer_address = {});
     ActiveSessionSlot* slot_for_late_viewer(const ClientHello& hello);
+    /** Running Multiplayer game of the hello's title with a free port for each of its players. */
+    ActiveSessionSlot* slot_for_late_player(const ClientHello& hello);
+    /** Running Multiplayer game of this title, full or not. */
+    ActiveSessionSlot* multiplayer_slot_for_game(const GameId& game_id);
 
     std::size_t live_slot_count() const;
     bool has_multiplayer_slot() const;

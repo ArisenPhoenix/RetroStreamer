@@ -40,6 +40,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.Switch
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -804,7 +805,7 @@ private fun GamesSection(
 
     val rows = gamesRows(state.games)
     val cursor = gamesCursor(rows, state.games.cursorKey)
-    val listRows = rows.filterNot { it is GamesRow.Filter }
+    val listRows = rows.filter { it is GamesRow.Header || it is GamesRow.Entry }
     val listState = rememberLazyListState()
     val configuration = LocalConfiguration.current
     val isTv = AndroidDeviceProfile.isTv(configuration)
@@ -817,6 +818,14 @@ private fun GamesSection(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
+        MultiplayerSwitchRow(
+            enabled = state.games.multiplayer,
+            onCursor = cursor is GamesRow.Multiplayer,
+            locked = state.busy,
+        ) {
+            viewModel.onGamesRowTouched(GamesRow.MULTIPLAYER_KEY)
+            viewModel.setMultiplayer(it)
+        }
         OutlinedTextField(
             value = state.games.filter,
             onValueChange = viewModel::onFilterChange,
@@ -855,7 +864,7 @@ private fun GamesSection(
                 items(listRows, key = { it.key }) { row ->
                     val onCursor = row.key == cursor?.key
                     when (row) {
-                        is GamesRow.Filter -> Unit
+                        is GamesRow.Multiplayer, is GamesRow.Filter -> Unit
                         is GamesRow.Header -> SystemGroupHeader(
                             title = row.system,
                             count = row.count,
@@ -879,6 +888,42 @@ private fun GamesSection(
                 }
             }
         }
+    }
+}
+
+/**
+ * Multiplayer on/off for the next start. Locked while a start is under way, since the hello
+ * has already gone out with the old mode.
+ */
+@Composable
+private fun MultiplayerSwitchRow(
+    enabled: Boolean,
+    onCursor: Boolean,
+    locked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .cursorChrome(onCursor, RoundedCornerShape(12.dp))
+            .clickable(enabled = !locked) { onChange(!enabled) }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text("Multiplayer", style = MaterialTheme.typography.titleMedium)
+            Text(
+                if (enabled) {
+                    "Play with another client: both pick the same game with Multiplayer on."
+                } else {
+                    "Off: games start for this phone alone."
+                },
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        Switch(checked = enabled, onCheckedChange = onChange, enabled = !locked)
     }
 }
 

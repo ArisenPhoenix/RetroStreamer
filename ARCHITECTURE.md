@@ -89,6 +89,10 @@ In session mode, `host_runner` receives the selected game, requested session mod
 
 The client declares whether it wants a `singleplayer` or `multiplayer` session. A singleplayer session can start as soon as one player is available. A multiplayer session waits until the selected game's minimum player count is available; until external metadata exists, scanned games default to `min_players=1` and `max_players=2`, and multiplayer mode requires at least two players. Direct `host_runner` launches use the same metadata checks through `--mode singleplayer|multiplayer`. If the session timeout elapses before enough players arrive, the host sends an `ErrorPacket` to connected clients and does not launch RetroArch.
 
+A multiplayer game launches with a virtual pad on every port the game takes (`player_capacity`: its `max_players`, capped at `MaxRetroArchPorts`), so it can start at the minimum and fill up later. A Multiplayer hello for a running Multiplayer game of the same title takes the lowest free port (one never seated, or one whose player left for good) through the session's join queue, which sends the same Welcome → Seats → Ready → MediaEndpoint → SessionStarting a reconnect gets. When every port is taken the host answers "this Multiplayer game is full". A player whose port was given away comes back as a new player, not a reconnect.
+
+A still-connected seat is handed to a new connection under the same username only when that connection comes from the seat's own address, or the seat has sent no heartbeat for 5 s; anyone else gets "<name> is already playing on another device".
+
 The control channel now has explicit lifecycle packets:
 
 - `SessionReady`: seats are assigned and the session has enough players.
@@ -355,14 +359,15 @@ the host.
 
 Switch emulators additionally keep per-user Yuzu/Ryujinx config and NAND under the same username tree, with optional shared title saves synced across profiles where configured.
 
-The root also contains a `template` profile:
+New profiles start as a copy of a template, which is kept apart from the users:
 
 ```text
-<save-root>/template/saves
-<save-root>/template/states
+~/.local/share/archstreamer/templates/user
 ```
 
-When a username is seen for the first time, the host creates that user's profile by copying the contents of `template`. RetroArch is then launched with `savefile_directory`, `savestate_directory`, and `system_directory` pointing at that user's profile.
+(Windows: `%LOCALAPPDATA%\archstreamer\templates\user`.) It is the same one for every save root. Older versions kept it in `<save-root>/template`; the host moves it when it starts. `template` stays reserved and cannot be used as a username.
+
+When a username is seen for the first time, the host creates that user's profile by copying the contents of the template. RetroArch is then launched with `savefile_directory`, `savestate_directory`, and `system_directory` pointing at that user's profile.
 
 ## Seat Assignment
 
@@ -531,7 +536,7 @@ HostApp applies Lobby commands (`StartSession`, `EnqueueJoin`, `DestroySession`,
 
 Each session exposes a read-only `SessionStatusSnapshot` for diagnostics; a session may `request_destroy(reason)` for orchestrated teardown.
 
-Multiplayer still uses one shared-emulator session at a time; SinglePlayer may run multiple concurrent slots (lease-bounded).
+Multiplayer still uses one shared-emulator session at a time; SinglePlayer may run multiple concurrent slots (lease-bounded), alongside a Multiplayer game too. Every slot counts toward Max clients. While the lobby waits for Multiplayer players, a Singleplayer hello is handed back to the lobby (`gather_session_clients`' `divert_singleplayer`) instead of being refused, and ActiveSessionInfo requests get the real running sessions.
 
 ## GUI layout
 

@@ -8,6 +8,7 @@
 #include "host/session/slot_launch.hpp"
 
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -50,10 +51,19 @@ SessionClientConnection* attach_pending_join(
             pending.request.hello,
             std::move(pending.request.stream)));
         plan.clients.back().info.udp_session_token = udp_session_token;
+        const auto late_player = pending.request.hello.requested_players > 0;
         std::cout
-            << "session slot " << ctx.slot << ": late viewer "
+            << "session slot " << ctx.slot << ": late " << (late_player ? "player " : "viewer ")
             << static_cast<int>(client_id)
-            << " joined username=" << pending.request.hello.username << ".\n";
+            << " joined username=" << pending.request.hello.username;
+        for (const auto& seat : plan.seats.seats) {
+            if (seat.client_id == client_id) {
+                std::cout
+                    << " local P" << static_cast<int>(seat.local_player + 1)
+                    << " -> RA P" << static_cast<int>(seat.retroarch_port + 1);
+            }
+        }
+        std::cout << ".\n";
         record_client_joined(
             ctx.slot,
             pending.request.hello.username,
@@ -85,6 +95,11 @@ void SessionJoinQueue::drain(const SessionJoinContext& ctx) {
 
     auto& plan = ctx.plan;
     for (auto& pending : joins) {
+        // Set once the handshake may have pointed media at this connection, cleared once
+        // the join is attached; a join that fails in between must not leave a stream
+        // running to a client that is not there.
+        std::optional<ClientId> unattached_media;
+        std::optional<ClientId> claimed_seats;
         try {
             if (ctx.media_server == nullptr) {
                 throw std::runtime_error("media server unavailable for pending join");
@@ -97,7 +112,13 @@ void SessionJoinQueue::drain(const SessionJoinContext& ctx) {
             const auto join = resolve_live_session_join_target(
                 plan,
                 pending.request.hello,
-                pending.is_reconnect);
+                pending.is_reconnect,
+                pending.request.stream.peer_address());
+            if (!join.late_player_ports.empty()) {
+                claim_late_player_seats(plan, join);
+                claimed_seats = join.client_id;
+            }
+            unattached_media = join.client_id;
             auto endpoint = send_live_session_join_handshake(LiveSessionJoinHandshake{
                 pending.request.stream,
                 pending.request.hello,
@@ -117,6 +138,11 @@ void SessionJoinQueue::drain(const SessionJoinContext& ctx) {
                     join.reconnecting_client,
                     pending,
                     plan);
+            unattached_media.reset();
+            if (claimed_seats.has_value() && ctx.input_router != nullptr) {
+                ctx.input_router->set_seat_assignment(plan.seats);
+            }
+            claimed_seats.reset();
 
             if (ctx.input_router != nullptr) {
                 std::vector<ClientInfo> clients;
@@ -133,6 +159,15 @@ void SessionJoinQueue::drain(const SessionJoinContext& ctx) {
             // Late join / reconnect: push the current touch area if known.
             ctx.touch_area.send_current_to(*joined_client);
         } catch (const std::exception& error) {
+            if (claimed_seats.has_value()) {
+                release_seats_of(plan, *claimed_seats);
+            }
+            if (unattached_media.has_value() && ctx.media_server != nullptr) {
+                try {
+                    ctx.media_server->remove_client(*unattached_media);
+                } catch (const std::exception&) {
+                }
+            }
             try {
                 pending.request.stream.send_packet(serialize_packet(ErrorPacket{error.what()}));
             } catch (const std::exception&) {

@@ -729,6 +729,7 @@ object SessionJoiner {
         username: String,
         password: String,
         game: GameInfo,
+        sessionMode: GameSessionMode = GameSessionMode.SinglePlayer,
         receiveAudio: Boolean = true,
         displayLayout: Int = DisplayLayoutPreference.Landscape.id,
         controllerName: String = "Android Touch Pad",
@@ -740,7 +741,7 @@ object SessionJoiner {
     ): JoinedPlaySession {
         ClientFileLog.conn(
             "join begin $host control=$controlPort input=$inputPort " +
-                "user=$username game=${game.id} audio=$receiveAudio",
+                "user=$username game=${game.id} mode=$sessionMode audio=$receiveAudio",
         )
         val control = ControlConnection(host, controlPort)
         var videoPlayer: RtpVideoPlayer? = null
@@ -768,7 +769,8 @@ object SessionJoiner {
                     username = username,
                     displayName = username,
                     selectedGameId = game.id,
-                    sessionMode = GameSessionMode.SinglePlayer,
+                    sessionMode = sessionMode,
+                    // Always one player: Multiplayer pairs this phone with another client.
                     requestedPlayers = 1,
                     controllers = controllers,
                     wantsVideo = true,

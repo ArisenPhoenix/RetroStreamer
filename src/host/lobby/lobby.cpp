@@ -310,9 +310,10 @@ void Lobby::handle_hello(TcpStream stream, ClientHello hello) {
     }
 
     bool handed_off = false;
+    bool gathering = false;
     try {
         if (hello.requested_players > 0) {
-            if (auto* slot = hub_.slot_for_reconnect(hello); slot != nullptr) {
+            if (auto* slot = hub_.slot_for_reconnect(hello, stream.peer_address()); slot != nullptr) {
                 LobbyCommand command;
                 command.kind = LobbyCommand::Kind::EnqueueJoin;
                 command.session_id = slot->session_id();
@@ -349,11 +350,44 @@ void Lobby::handle_hello(TcpStream stream, ClientHello hello) {
                 "no active session matches that game for late viewer join");
         }
 
+        // Not a reconnect, so a live seat under this name belongs to another device.
+        if (hub_.username_seated(hello.username, GameId{})) {
+            throw std::runtime_error(
+                hello.username + " is already playing on another device; "
+                "join with a different user");
+        }
+
         if (hello.session_mode == GameSessionMode::Multiplayer) {
-            if (session_manager_->live_count() > 0) {
-                throw std::runtime_error(
-                    "cannot start Multiplayer while singleplayer session slots are active");
+            // A game already running for this title takes the player into a free seat.
+            if (auto* slot = hub_.slot_for_late_player(hello); slot != nullptr) {
+                LobbyCommand command;
+                command.kind = LobbyCommand::Kind::EnqueueJoin;
+                command.session_id = slot->session_id();
+                command.join = PendingSessionJoin{
+                    AuthenticatedSessionRequest{
+                        std::move(hello),
+                        std::move(stream),
+                    },
+                    false,
+                };
+                enqueue_command(std::move(command));
+                handed_off = true;
+                return;
             }
+            if (hello.selected_game_id.has_value() &&
+                hub_.multiplayer_slot_for_game(*hello.selected_game_id) != nullptr) {
+                throw std::runtime_error("this Multiplayer game is full");
+            }
+            // One shared-emulator Multiplayer game at a time; Singleplayer slots may run beside it.
+            if (hub_.has_multiplayer_slot()) {
+                throw std::runtime_error(
+                    "another Multiplayer game is already running; only one runs at a time");
+            }
+            if (session_manager_->live_count() >= max_slots()) {
+                throw std::runtime_error(
+                    "host is at max concurrent sessions (raise Max clients / --clients)");
+            }
+            gathering = true;
             auto first = make_session_client(hub_.allocate_client_id(), hello, std::move(stream));
             {
                 std::lock_guard lock(mutex_);
@@ -376,7 +410,11 @@ void Lobby::handle_hello(TcpStream stream, ClientHello hello) {
                 art_root_,
                 std::move(first),
                 config_.host_config.save_root,
-                config_.host_config.allow_new_users);
+                config_.host_config.allow_new_users,
+                [this](TcpStream diverted_stream, ClientHello diverted_hello) {
+                    handle_hello(std::move(diverted_stream), std::move(diverted_hello));
+                },
+                [this] { return active_session_info(); });
             {
                 std::lock_guard lock(mutex_);
                 multiplayer_.clear();
@@ -389,13 +427,9 @@ void Lobby::handle_hello(TcpStream stream, ClientHello hello) {
             return;
         }
 
-        if (hub_.has_multiplayer_slot()) {
-            throw std::runtime_error(
-                "cannot start Singleplayer while a Multiplayer session is active");
-        }
         if (session_manager_->live_count() >= max_slots()) {
             throw std::runtime_error(
-                "host is at max concurrent singleplayer sessions "
+                "host is at max concurrent sessions "
                 "(raise Max clients / --clients)");
         }
 
@@ -418,7 +452,9 @@ void Lobby::handle_hello(TcpStream stream, ClientHello hello) {
             } catch (const std::exception&) {
             }
         }
-        {
+        // A Singleplayer hello diverted from a Multiplayer wait comes through here too;
+        // only the call that is gathering owns the waiting list.
+        if (gathering) {
             std::lock_guard lock(mutex_);
             multiplayer_.clear();
         }
@@ -426,32 +462,34 @@ void Lobby::handle_hello(TcpStream stream, ClientHello hello) {
     }
 }
 
+ActiveSessionInfo Lobby::active_session_info() const {
+    ActiveSessionInfo info;
+    const auto live = session_manager_->live_count();
+    info.active = live > 0;
+    info.video_enabled = config_.host_config.media.video.enabled;
+    info.audio_enabled = config_.host_config.media.audio.enabled;
+    info.active_slots = static_cast<std::uint8_t>(live);
+    info.max_slots = max_slots();
+    if (info.active) {
+        for (const auto& session : session_manager_->statuses()) {
+            if (session.finished) {
+                continue;
+            }
+            info.selected_game_id = session.game_id;
+            info.session_mode = session.mode;
+            info.player_count = session.seated_players;
+            break;
+        }
+    }
+    return info;
+}
+
 void Lobby::accept_once() {
     auto accepted = try_accept_control_hello(
         *listener_,
         config_.game_list,
         art_root_,
-        [this] {
-            ActiveSessionInfo info;
-            const auto live = session_manager_->live_count();
-            info.active = live > 0;
-            info.video_enabled = config_.host_config.media.video.enabled;
-            info.audio_enabled = config_.host_config.media.audio.enabled;
-            info.active_slots = static_cast<std::uint8_t>(live);
-            info.max_slots = max_slots();
-            if (info.active) {
-                for (const auto& session : session_manager_->statuses()) {
-                    if (session.finished) {
-                        continue;
-                    }
-                    info.selected_game_id = session.game_id;
-                    info.session_mode = session.mode;
-                    info.player_count = session.seated_players;
-                    break;
-                }
-            }
-            return info;
-        },
+        [this] { return active_session_info(); },
         config_.host_config.save_root,
         config_.host_config.allow_new_users);
 

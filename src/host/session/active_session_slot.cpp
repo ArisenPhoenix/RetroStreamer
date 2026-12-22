@@ -465,6 +465,7 @@ void ActiveSessionSlot::run_session() {
 
     keyboard_ = std::make_unique<VirtualKeyboard>(launch_env.xtest_display);
     keyboard_->set_netcmd_port(plan.control.retroarch_netcmd_port);
+    keyboard_->set_pause_allowed(plan.game.session_mode != GameSessionMode::Multiplayer);
     wait_for_session_input_enumeration();
 
     // Concurrent slots must not see each other's ArchStreamer uinput pads. Exclusive
@@ -696,7 +697,7 @@ void ActiveSessionSlot::run_session() {
         config.media.audio.enabled,
         audio_channel_.get());
 
-    poll_while(should_stop, session_end_reason, relaunch_ctx);
+    poll_while(should_stop, session_end_reason, relaunch_ctx, loop_cadence);
 
     cleanup(slot, backends, admin_stop_reason, session_end_reason, should_stop);
 }
@@ -718,7 +719,8 @@ void ActiveSessionSlot::print_session_data(int slot, const SessionPlan& plan) {
 void ActiveSessionSlot::poll_while(
     const std::function<bool()>& should_stop,
     std::optional<std::string>& session_end_reason,
-    const SessionRelaunchContext& relaunch_ctx) {
+    const SessionRelaunchContext& relaunch_ctx,
+    SessionLoopCadence& loop_cadence) {
     while (!should_stop() && session_runtime_->emulator_running()) {
         joins_.drain(SessionJoinContext{
             .slot = config_.slot_index,
@@ -807,6 +809,10 @@ void ActiveSessionSlot::poll_while(
         if (touchscreen_ != nullptr) {
             touch_area_.poll(*touchscreen_, config_.plan);
         }
+
+        // Local bridge pad, periodic audio park, and the sleep that keeps this loop
+        // from spinning a core (every check above is non-blocking).
+        loop_cadence.tick();
     }
 }
 

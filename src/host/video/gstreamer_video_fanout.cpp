@@ -216,6 +216,44 @@ bool GStreamerVideoFanout::reconfigure_shared(const VideoEncodeSettings& setting
     return ok;
 }
 
+bool GStreamerVideoFanout::restart_current_layout() {
+    if (destinations_.empty()) {
+        return false;
+    }
+    if (source_kind_ == SourceKind::X11 && display_.empty()) {
+        return false;
+    }
+    if (source_kind_ == SourceKind::PipeWire && pipewire_target_.path.empty()) {
+        return false;
+    }
+    for (auto& destination : destinations_) {
+        if (destination.staging_active) {
+            stop_pipeline(destination.staging);
+            if (destination.staging_port != 0) {
+                terminate_gst_multiudpsink_on_port(destination.staging_port);
+                rtp_frame_pace_debug::stop_tee(destination.staging_port);
+            }
+            destination.staging_active = false;
+            destination.staging_port = 0;
+        }
+        stop_pipeline(destination.dedicated);
+        if (destination.port != destination.base_port) {
+            rtp_frame_pace_debug::stop_tee(destination.port);
+            destination.port = destination.base_port;
+        }
+    }
+    stop_sample_pipelines();
+    restart_pipeline();
+    const bool ok = shared_pipeline_running();
+    if (ok) {
+        std::cout << "Shared video restarted on its current layout (clients="
+                  << destinations_.size() << ")\n";
+    } else {
+        std::cerr << "Shared video restart on current layout failed to start pipeline\n";
+    }
+    return ok;
+}
+
 bool GStreamerVideoFanout::apply_branch_layout(
     const VideoEncodeSettings& trunk,
     const std::vector<std::pair<ClientId, VideoEncodeSettings>>& per_client) {

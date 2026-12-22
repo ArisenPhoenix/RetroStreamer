@@ -5,6 +5,7 @@
 #endif
 
 #include <cstdlib>
+#include <iostream>
 #include <stdexcept>
 #include <string_view>
 #include <system_error>
@@ -23,6 +24,45 @@ std::filesystem::path default_save_profile_root() {
 
     return std::filesystem::current_path() / "archstreamer-saves";
 #endif
+}
+
+std::filesystem::path user_template_directory() {
+    return default_save_profile_root().parent_path() / "templates" / "user";
+}
+
+void adopt_old_user_template(const std::filesystem::path& save_root) {
+    namespace fs = std::filesystem;
+    const auto old_directory = save_root / "template";
+    const auto directory = user_template_directory();
+    std::error_code error;
+    if (!fs::is_directory(old_directory, error) || fs::exists(directory, error)) {
+        return;
+    }
+    fs::create_directories(directory.parent_path(), error);
+    fs::rename(old_directory, directory, error);
+    if (error == std::errc::cross_device_link) {
+        // Complete before it gets its name: half a template would pass for a whole one.
+        auto partial = directory;
+        partial += ".partial";
+        fs::remove_all(partial, error);
+        fs::copy(
+            old_directory,
+            partial,
+            fs::copy_options::recursive | fs::copy_options::copy_symlinks,
+            error);
+        if (!error) {
+            fs::rename(partial, directory, error);
+        }
+        if (!error) {
+            fs::remove_all(old_directory, error);
+        }
+    }
+    if (error) {
+        std::cerr << "save profiles: could not move the template " << old_directory << " to "
+                  << directory << ": " << error.message() << '\n';
+        return;
+    }
+    std::cout << "save profiles: moved the template to " << directory << '\n';
 }
 
 void copy_directory_contents(
@@ -55,7 +95,8 @@ SaveProfile prepare_save_profile(
         throw std::runtime_error("invalid save profile username");
     }
 
-    const auto template_directory = root_directory / "template";
+    adopt_old_user_template(root_directory);
+    const auto template_directory = user_template_directory();
     const auto user_directory = root_directory / username;
     const bool new_user = !std::filesystem::exists(user_directory);
 

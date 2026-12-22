@@ -33,14 +33,23 @@ public:
     void start(const MediaPlanConfig&, const std::vector<MediaDestination>&, std::vector<MediaClientStream>&) override {}
     MediaEndpoint add_client(ClientId, const std::string&, std::size_t, bool, bool) override { return {}; }
     void remove_client(ClientId) override {}
-    bool reconfigure_shared_video(const VideoEncodeSettings&) override { return true; }
+    bool reconfigure_shared_video(const VideoEncodeSettings&) override {
+        ++shared_reconfigures;
+        return true;
+    }
+    bool restart_video_keeping_layout() override {
+        ++layout_restarts;
+        return true;
+    }
     bool apply_video_branch_layout(
         const VideoEncodeSettings&,
         const std::vector<std::pair<ClientId, VideoEncodeSettings>>&) override {
+        ++layouts;
         return true;
     }
     bool restart_shared_audio() override { return true; }
     std::optional<std::string> begin_video_tier_cutover(ClientId, const VideoEncodeSettings&) override {
+        ++stagings;
         in_flight = true;
         return kStagingUri;
     }
@@ -60,6 +69,10 @@ public:
     bool in_flight = false;
     int completed = 0;
     int aborted = 0;
+    int stagings = 0;
+    int layouts = 0;
+    int shared_reconfigures = 0;
+    int layout_restarts = 0;
 };
 
 /** One player who has asked for 1080p and been offered the replacement encode. */
@@ -160,12 +173,115 @@ void test_trunk_members_survive_samples() {
     require(groups[1].member_client_ids == std::vector<ClientId>{2}, "sample client is listed");
 }
 
+/** Ann on a desktop and Bob on a phone, both playing. */
+struct TwoPlayers {
+    SessionPlan plan;
+    FakeMediaServer media;
+    std::vector<TcpStream> remotes;
+    std::optional<SessionVideoController> video;
+
+    TwoPlayers() {
+        add(1, "ann");
+        add(2, "bob");
+        video.emplace(plan, media, CaptureSize{}, std::chrono::steady_clock::now());
+    }
+
+    void add(ClientId id, const char* name) {
+        int fds[2];
+        require(socketpair(AF_UNIX, SOCK_STREAM, 0, fds) == 0, "socketpair");
+        remotes.emplace_back(fds[1]);
+        SessionClientConnection player;
+        player.info.client_id = id;
+        player.info.username = name;
+        player.hello.requested_players = 1;
+        player.hello.wants_video = true;
+        player.lifecycle.stream = TcpStream(fds[0]);
+        plan.clients.push_back(std::move(player));
+    }
+
+    SessionClientConnection& client(ClientId id) { return plan.clients.at(id - 1); }
+
+    static ViewerHeartbeat beat(ClientId id, MediaQualityTier tier, MediaStreamSize size, std::uint16_t frames) {
+        ViewerHeartbeat heartbeat;
+        heartbeat.client_id = id;
+        heartbeat.frames_decoded_delta = frames;
+        heartbeat.wanted_tier = tier;
+        heartbeat.wanted_size = size;
+        return heartbeat;
+    }
+};
+
+/**
+ * Ann asks for more while Bob's phone wants less: the result has a sample branch, so
+ * a warm-up encode could never be promoted. One rebuild, no staging, and Bob's next
+ * heartbeat finds his branch already in place.
+ */
+void test_split_request_rebuilds_once_without_staging() {
+    TwoPlayers test;
+    const auto bob_wants = TwoPlayers::beat(2, MediaQualityTier::Low, MediaStreamSize::P540, 60);
+    test.video->record_heartbeat(test.client(2), bob_wants);
+
+    const auto ann_wants = TwoPlayers::beat(1, MediaQualityTier::High, MediaStreamSize::P1080, 60);
+    test.video->record_heartbeat(test.client(1), ann_wants);
+    test.video->adapt_to_heartbeat(test.client(1), ann_wants);
+    require(test.media.stagings == 0, "no warm-up encode for a layout that has to be rebuilt");
+    require(test.media.layouts == 1, "one rebuild");
+    require(!test.client(1).video_cutover.pending_video_uri, "nothing left pending");
+
+    test.video->adapt_to_heartbeat(test.client(2), bob_wants);
+    require(test.media.layouts == 1, "bob's branch was already in that rebuild");
+}
+
+/** A stalled client gets a fresh encode on the same layout, not everyone on the trunk. */
+void test_stall_recovery_keeps_each_branch() {
+    TwoPlayers test;
+    auto& bob = test.client(2);
+    bob.video_health.last_video_reconfigure = std::chrono::steady_clock::now() - std::chrono::seconds(20);
+    const auto blank = TwoPlayers::beat(2, MediaQualityTier::Auto, MediaStreamSize::Auto, 0);
+    for (int i = 0; i < 30 && test.media.layout_restarts == 0; ++i) {
+        test.video->record_heartbeat(bob, blank);
+        test.video->adapt_to_heartbeat(bob, blank);
+    }
+    require(test.media.layout_restarts == 1, "the stall restarts the encode");
+    require(test.media.shared_reconfigures == 0, "without forcing everyone onto the trunk");
+}
+
+/** A client restarts cannot help must not keep freezing everyone else's screen. */
+void test_stall_restarts_give_up_on_a_client_they_do_not_help() {
+    TwoPlayers test;
+    auto& bob = test.client(2);
+    const auto blank = TwoPlayers::beat(2, MediaQualityTier::Auto, MediaStreamSize::Auto, 0);
+    const auto stall_round = [&] {
+        // Past the post-rebuild grace and the restart interval, as 40 s of play would be.
+        const auto now = std::chrono::steady_clock::now();
+        bob.video_health.last_video_reconfigure = now - std::chrono::seconds(20);
+        bob.video_health.last_video_stall_restart = now - std::chrono::seconds(40);
+        for (int i = 0; i < 30; ++i) {
+            test.video->record_heartbeat(bob, blank);
+            test.video->adapt_to_heartbeat(bob, blank);
+        }
+    };
+    for (int round = 0; round < 4; ++round) {
+        stall_round();
+    }
+    require(test.media.layout_restarts == 2, "two tries, then no more freezes for everyone");
+
+    const auto decoding = TwoPlayers::beat(2, MediaQualityTier::Auto, MediaStreamSize::Auto, 30);
+    test.video->record_heartbeat(bob, decoding);
+    test.video->adapt_to_heartbeat(bob, decoding);
+    stall_round();
+    require(test.media.layout_restarts == 3, "once bob decodes again, a new stall may restart it");
+}
+
 } // namespace
 
 int main() {
     std::signal(SIGPIPE, SIG_IGN); // as host_runner does
     try {
         test_trunk_members_survive_samples();
+        test_split_request_rebuilds_once_without_staging();
+        test_stall_recovery_keeps_each_branch();
+        test_stall_restarts_give_up_on_a_client_they_do_not_help();
         test_confirmed_handover();
         test_client_gone_during_handover();
         test_lost_connections();

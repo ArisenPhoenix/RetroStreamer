@@ -304,7 +304,7 @@ RyujinxUserProfile RyujinxUserProfileService::prepare(
     const auto updates_dir = switch_title_updates_directory();
     const std::string lan_iface{lan_interface_id};
 
-    const auto template_config = save_profile.root_directory / "template" / "ryujinx" / "xdg-config" /
+    const auto template_config = user_template_directory() / "ryujinx" / "xdg-config" /
         "Ryujinx" / "Config.json";
     if (!std::filesystem::is_regular_file(template_config)) {
         ensure_ryujinx_config(

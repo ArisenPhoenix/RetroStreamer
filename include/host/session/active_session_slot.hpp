@@ -47,6 +47,7 @@ class GameCatalog;
 struct LocalControllerBridge;
 class ControllerDevice;
 struct SessionBackendState;
+class SessionLoopCadence;
 
 struct ActiveSessionSlotConfig {
     int slot_index = 0;
@@ -127,7 +128,8 @@ private:
     void poll_while(
         const std::function<bool()>& should_stop,
         std::optional<std::string>& session_end_reason,
-        const SessionRelaunchContext& relaunch_ctx);
+        const SessionRelaunchContext& relaunch_ctx,
+        SessionLoopCadence& loop_cadence);
 
     /** nullopt = keep running; set = end session with this reason. */
     std::optional<std::string> poll_session_monitor_stop();

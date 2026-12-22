@@ -487,6 +487,8 @@ struct ClientAppCallbacks {
     std::shared_ptr<DsTouchBridge> ds_touch;
     std::shared_ptr<ClientHeartbeatPrefs> heartbeat_prefs;
     std::shared_ptr<ClientControllerMapPrefs> controller_map_prefs;
+    /** Switches the keyboard on and off during the session. Without it, config.send_keyboard decides. */
+    std::shared_ptr<std::atomic<bool>> send_keyboard;
     std::shared_ptr<EmulatorControlBridge> emulator_control;
     std::shared_ptr<MediaResyncBridge> media_resync;
     std::shared_ptr<MediaVideoCutoverBridge> video_cutover;

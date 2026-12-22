@@ -446,7 +446,7 @@ void MainWindow::load_persisted_settings() {
         client_mode_->setCurrentIndex(index >= 0 ? index : 0);
     }
     if (client_players_ != nullptr) {
-        client_players_->setValue(qBound(settings.value("client/players", 1).toInt(), 0, 2));
+        client_players_->setValue(qBound(settings.value("client/players", 1).toInt(), 0, static_cast<int>(archstreamer::MaxPlayersPerClient)));
     }
     if (client_video_ != nullptr) {
         client_video_->setChecked(settings.value("client/receiveVideo", true).toBool());

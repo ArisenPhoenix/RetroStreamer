@@ -515,6 +515,9 @@ int HostApp::run(const std::function<bool()>& should_stop) {
         // This reaps leftovers from a prior host that never got to run destructors.
         reap_orphaned_emulator_processes();
 
+        adopt_old_user_template(
+            config_.save_root.empty() ? default_save_profile_root() : config_.save_root);
+
         {
             auto cadence = archstreamer::cadence::make_runtime_store();
             if (cadence->ensure_ready()) {

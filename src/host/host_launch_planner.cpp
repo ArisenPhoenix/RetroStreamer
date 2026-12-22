@@ -126,6 +126,10 @@ HostLaunchPlan launch_plan_for_session(const SessionPlan& plan) {
     launch_plan.game_id = plan.game.selected_game_id;
     launch_plan.session_mode = plan.game.session_mode;
     launch_plan.players = static_cast<std::uint8_t>(assigned_player_count(plan.seats));
+    if (plan.game.session_mode == GameSessionMode::Multiplayer) {
+        // A pad on every port the game takes, so late players find one waiting.
+        launch_plan.players = std::max<std::uint8_t>(launch_plan.players, plan.game.player_capacity);
+    }
     launch_plan.save_username = plan.game.save_username;
     launch_plan.seats = plan.seats;
     launch_plan.virtual_identities = virtual_identities_for_session(plan);

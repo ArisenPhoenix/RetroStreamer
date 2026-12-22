@@ -1138,6 +1138,10 @@ void VirtualKeyboard::set_paused(bool want_paused, bool force) {
     if (!plugged_) {
         return;
     }
+    if (want_paused && !pause_allowed_) {
+        std::cout << "EmulatorControl: pause ignored (Multiplayer: it would stop everyone)\n";
+        return;
+    }
     // melonDS: absolute PAUSE via --archstreamer-ctrl (emuPause/emuUnpause). F5 is a
     // toggle and cannot implement drawer On/Off reliably; it also fights PauseToggle.
     if (melonds_style_hotkeys_ && !melonds_ctrl_name_.empty()) {
@@ -1346,6 +1350,11 @@ void VirtualKeyboard::trigger_pause_toggle() {
     if (!plugged_) {
         return;
     }
+    if (!pause_allowed_) {
+        // A toggle from an unpaused game would pause it; never paused here, so no-op.
+        std::cout << "EmulatorControl: pause_toggle ignored (Multiplayer: it would stop everyone)\n";
+        return;
+    }
     if (melonds_style_hotkeys_ && !melonds_ctrl_name_.empty()) {
         MelonDsCtrlClient client(melonds_ctrl_name_);
         if (client.toggle_paused()) {
@@ -1437,6 +1446,11 @@ void VirtualKeyboard::apply(const KeyboardState& state) {
                 // Remoted P from a client is a bug — strip it client-side.
                 std::cerr
                     << "Keyboard: remoted P ignored — use EmulatorControl pause\n";
+                break;
+            }
+            if (binding.key == KeyF1 && !pause_allowed_) {
+                // RetroArch's menu pauses the core: in Multiplayer that stops everyone.
+                std::cout << "Keyboard: F1 menu ignored (Multiplayer: it would pause everyone)\n";
                 break;
             }
             if (binding.netcmd != nullptr &&

@@ -416,7 +416,11 @@ class RtpVideoPlayer(
             if (lastError != 0L && System.currentTimeMillis() - lastError < CODEC_RETRY_DELAY_MS) {
                 return false
             }
-            configureCodec(s, p)
+            // Never build the decoder here: this is the socket's only reader. Creating a
+            // MediaCodec while the decode thread is still releasing the old one can block
+            // for a minute on some devices, and every packet in that time is dropped by
+            // the kernel. drainDecode() configures on the decode thread instead.
+            scheduleDecode()
         }
         return false
     }
@@ -657,7 +661,10 @@ class RtpVideoPlayer(
         if (!codecConfigured) {
             val s = sps
             val p = pps
-            if (s != null && p != null && surface != null) {
+            val lastError = lastErrorMs.get()
+            val retryWait = lastError != 0L &&
+                System.currentTimeMillis() - lastError < CODEC_RETRY_DELAY_MS
+            if (s != null && p != null && surface != null && !retryWait) {
                 configureCodec(s, p)
             }
         }
@@ -1122,12 +1129,23 @@ class RtpVideoPlayer(
     /**
      * Tiny RTP reorder buffer. In-order packets pass through immediately; small forward
      * jumps wait briefly for the missing packet before a real loss is declared downstream.
+     *
+     * A host encoder restart is a new RTP stream: new SSRC, new random first sequence
+     * number. Half the time that number is "behind" the old stream's, and treating it as
+     * late duplicates dropped every packet until the new numbering caught up — over a
+     * minute of frozen video at phone bitrates. A new SSRC, or a jump back further than
+     * any real reordering, starts over instead.
      */
-    private class RtpReorderBuffer(
+    internal class RtpReorderBuffer(
         private val maxPending: Int,
     ) {
         private val pending = HashMap<Int, PendingPacket>()
         private var expectedSeq: Int? = null
+        private var ssrc: Int? = null
+
+        /** Packets taken as the start of a new stream (SSRC change or long jump back). */
+        var streamRestarts: Int = 0
+            private set
 
         fun reset() {
             pending.clear()
@@ -1137,6 +1155,18 @@ class RtpVideoPlayer(
         fun push(src: ByteArray, length: Int, emit: (ByteArray, Int) -> Unit) {
             if (length < RTP_HEADER_MIN_BYTES) return
             val seq = sequence(src)
+            val packetSsrc = ssrcOf(src)
+            val knownSsrc = ssrc
+            ssrc = packetSsrc
+            if (knownSsrc != null && knownSsrc != packetSsrc) {
+                reset()
+                streamRestarts++
+            }
+            val known = expectedSeq
+            if (known != null && sequenceDistance(seq, known) < -MAX_LATE_PACKETS) {
+                reset()
+                streamRestarts++
+            }
             val expected = expectedSeq
             if (expected == null) {
                 expectedSeq = next(seq)
@@ -1185,6 +1215,10 @@ class RtpVideoPlayer(
         private fun sequence(data: ByteArray): Int =
             ((data[2].toInt() and 0xff) shl 8) or (data[3].toInt() and 0xff)
 
+        private fun ssrcOf(data: ByteArray): Int =
+            ((data[8].toInt() and 0xff) shl 24) or ((data[9].toInt() and 0xff) shl 16) or
+                ((data[10].toInt() and 0xff) shl 8) or (data[11].toInt() and 0xff)
+
         private fun next(seq: Int): Int = (seq + 1) and 0xffff
 
         private fun sequenceDistance(seq: Int, expected: Int): Int {
@@ -1193,6 +1227,11 @@ class RtpVideoPlayer(
         }
 
         private data class PendingPacket(val data: ByteArray, val length: Int)
+
+        private companion object {
+            /** Wi-Fi reorders by a handful of packets; hundreds back is another stream. */
+            const val MAX_LATE_PACKETS = 512
+        }
     }
 
     companion object {

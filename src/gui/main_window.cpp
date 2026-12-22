@@ -206,7 +206,7 @@ QWidget* MainWindow::build_client_tab() {
     client_mode_ = new QComboBox(form_box);
     client_mode_->addItems({"Singleplayer", "Multiplayer"});
     client_players_ = new QSpinBox(form_box);
-    client_players_->setRange(0, 2);
+    client_players_->setRange(0, archstreamer::MaxPlayersPerClient);
     client_players_->setValue(1);
     client_send_keyboard_ = new QCheckBox("Send keyboard gameplay controls", form_box);
     client_send_keyboard_->setChecked(true);
@@ -214,7 +214,8 @@ QWidget* MainWindow::build_client_tab() {
         "Gameplay: Enter=South, Shift=East, arrows=D-pad, Space=hold FF, "
         "F=toggle FF, P=pause.\n"
         "Esc, Tab, Backspace, F1, and F8 remain remoted keyboard keys.\n"
-        "Works even when the video window has focus (not only this GUI).");
+        "Works even when the video window has focus (not only this GUI).\n"
+        "Can be switched on and off while playing.");
     connect(client_port_, qOverload<int>(&QSpinBox::valueChanged), this, [this](int) {
         update_client_host_summary(client_host_label_);
         refresh_recent_settings_keys();
@@ -224,7 +225,8 @@ QWidget* MainWindow::build_client_tab() {
         update_client_host_summary(client_host_label_);
         persist_settings_if_idle();
     });
-    connect(client_send_keyboard_, &QCheckBox::toggled, this, [this](bool) {
+    connect(client_send_keyboard_, &QCheckBox::toggled, this, [this](bool checked) {
+        send_keyboard_->store(checked);
         persist_settings_if_idle();
     });
 

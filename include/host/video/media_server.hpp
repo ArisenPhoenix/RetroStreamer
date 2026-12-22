@@ -144,6 +144,11 @@ public:
      */
     virtual bool reconfigure_shared_video(const VideoEncodeSettings& settings) = 0;
     /**
+     * Restart the video encode keeping each client's current branch (stall recovery).
+     * False when unsupported; callers fall back to reconfigure_shared_video.
+     */
+    virtual bool restart_video_keeping_layout() { return false; }
+    /**
      * Apply per-client encode settings and rebuild the capture ladder.
      * Clients with matching settings share one encode branch (trunk or sample).
      */

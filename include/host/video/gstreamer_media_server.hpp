@@ -42,6 +42,7 @@ public:
         const std::vector<std::pair<ClientId, VideoEncodeSettings>>& per_client) override;
     bool consume_video_layout_rebuilt() override;
     bool recover_dead_video() override;
+    bool restart_video_keeping_layout() override;
     bool restart_shared_audio() override;
     std::optional<std::string> begin_video_tier_cutover(
         ClientId client_id,

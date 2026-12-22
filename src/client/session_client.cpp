@@ -25,7 +25,8 @@ ClientHello SessionClient::make_hello(
         display_name = username;
     }
     if (!valid_controller_info_count(controllers.size())) {
-        throw std::runtime_error("client can describe at most two controllers");
+        throw std::runtime_error(
+            "client can describe at most " + std::to_string(MaxPlayersPerClient) + " controllers");
     }
 
     return ClientHello{
@@ -63,7 +64,8 @@ ClientConfig SessionClient::make_config(
         throw std::runtime_error("username must be 1-64 characters and contain only letters, numbers, underscores, or hyphens");
     }
     if (!valid_controller_info_count(controllers.size())) {
-        throw std::runtime_error("client can describe at most two controllers");
+        throw std::runtime_error(
+            "client can describe at most " + std::to_string(MaxPlayersPerClient) + " controllers");
     }
 
     return ClientConfig{

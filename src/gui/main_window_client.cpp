@@ -1128,6 +1128,7 @@ void MainWindow::start_client() {
             callbacks.ds_touch = ds_touch_;
             callbacks.heartbeat_prefs = heartbeat_prefs_;
             callbacks.controller_map_prefs = controller_map_prefs_;
+            callbacks.send_keyboard = send_keyboard_;
             callbacks.emulator_control = emulator_control_;
             callbacks.media_resync = media_resync_;
             callbacks.on_controllers = [this](

@@ -100,6 +100,7 @@ private:
     void publish_connected(const ControlClientConnection& client) const;
     void erase_connected_at(std::size_t index);
     std::uint8_t max_slots() const;
+    ActiveSessionInfo active_session_info() const;
 
     Config config_;
     HostSessionHub hub_;

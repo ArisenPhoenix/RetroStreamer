@@ -245,6 +245,10 @@ std::size_t import_users_from_save_root(
     if (save_root.empty() || !store.ensure_ready()) {
         return 0;
     }
+    // Older versions kept the template in the save root, and registered it.
+    if (store.find_user("template").has_value()) {
+        (void)store.delete_user("template");
+    }
     std::error_code ec;
     if (!std::filesystem::is_directory(save_root, ec) || ec) {
         return 0;

@@ -5,6 +5,7 @@ import com.archstreamer.client.net.DiscoveredHost
 import com.archstreamer.client.net.RemoteHost
 import com.archstreamer.client.protocol.DsScreenLayout
 import com.archstreamer.client.protocol.GameInfo
+import com.archstreamer.client.protocol.GameSessionMode
 import com.archstreamer.client.protocol.LinkStatus
 import com.archstreamer.client.protocol.MediaQualityTier
 import com.archstreamer.client.protocol.MediaStreamBitrate
@@ -84,6 +85,17 @@ data class GamesState(
     val cursorKey: String? = null,
     /** The filter field holds IME focus: arrows and letters belong to it, not the list. */
     val filterEditing: Boolean = false,
+    /**
+     * Start games in Multiplayer: this phone stays one player and the host waits for
+     * another client to pick the same game. Off on every launch, so a phone never opens
+     * already set to wait for a partner.
+     */
+    val multiplayer: Boolean = false,
+    /**
+     * Mode the last start asked for. Reclaiming the seat of [reconnectHintGameId] reuses it,
+     * because the host only hands a seat back to a hello of the same mode.
+     */
+    val lastStartMode: GameSessionMode = GameSessionMode.SinglePlayer,
 )
 
 /** Stream tab — quality / bitrate / receive toggles. */

@@ -106,7 +106,7 @@ const ActiveSessionSlot* HostSessionHub::slot_for_client(ClientId client_id) con
     return const_cast<HostSessionHub*>(this)->slot_for_client(client_id);
 }
 
-ActiveSessionSlot* HostSessionHub::slot_for_reconnect(const ClientHello& hello) {
+ActiveSessionSlot* HostSessionHub::slot_for_reconnect(const ClientHello& hello, std::string_view peer_address) {
     std::lock_guard lock(mutex_);
     for (auto* slot : slots_) {
         if (slot == nullptr || slot->finished()) {
@@ -119,7 +119,7 @@ ActiveSessionSlot* HostSessionHub::slot_for_reconnect(const ClientHello& hello) 
         if (slot->plan().game.session_mode != hello.session_mode) {
             continue;
         }
-        if (disconnected_player_for_reconnect(slot->plan(), hello) != nullptr) {
+        if (disconnected_player_for_reconnect(slot->plan(), hello, peer_address) != nullptr) {
             return slot;
         }
     }
@@ -140,6 +140,38 @@ ActiveSessionSlot* HostSessionHub::slot_for_late_viewer(const ClientHello& hello
             continue;
         }
         return slot;
+    }
+    return nullptr;
+}
+
+ActiveSessionSlot* HostSessionHub::slot_for_late_player(const ClientHello& hello) {
+    if (!hello.selected_game_id.has_value() ||
+        hello.session_mode != GameSessionMode::Multiplayer ||
+        hello.requested_players == 0) {
+        return nullptr;
+    }
+    std::lock_guard lock(mutex_);
+    for (auto* slot : slots_) {
+        if (slot == nullptr || slot->finished() || !slot->is_multiplayer() ||
+            slot->plan().game.selected_game_id != *hello.selected_game_id) {
+            continue;
+        }
+        if (free_late_player_ports(slot->plan()).size() >= hello.requested_players) {
+            return slot;
+        }
+    }
+    return nullptr;
+}
+
+ActiveSessionSlot* HostSessionHub::multiplayer_slot_for_game(const GameId& game_id) {
+    std::lock_guard lock(mutex_);
+    for (auto* slot : slots_) {
+        if (slot == nullptr || slot->finished() || !slot->is_multiplayer()) {
+            continue;
+        }
+        if (slot->plan().game.selected_game_id == game_id) {
+            return slot;
+        }
     }
     return nullptr;
 }

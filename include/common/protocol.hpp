@@ -16,8 +16,8 @@ namespace archstreamer {
 
 constexpr std::uint32_t ProtocolMagic = 0x41525354; // "ARST"
 constexpr std::uint16_t ProtocolVersion = 30;
-constexpr std::uint8_t MaxRemoteClients = 2;
-constexpr std::uint8_t MaxPlayersPerClient = 2;
+constexpr std::uint8_t MaxRemoteClients = 4;
+constexpr std::uint8_t MaxPlayersPerClient = 4;
 constexpr std::uint8_t MaxRetroArchPorts = 5; // Ports 0-3 plus a host player if desired.
 
 using ClientId = std::uint8_t;

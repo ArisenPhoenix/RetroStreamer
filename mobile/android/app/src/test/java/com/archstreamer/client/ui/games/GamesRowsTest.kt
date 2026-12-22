@@ -9,7 +9,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GamesRowsTest {
-    private fun game(id: String, name: String, system: String) = GameInfo(
+    private fun game(
+        id: String,
+        name: String,
+        system: String,
+        multi: Boolean = false,
+        maxPlayers: Int = 1,
+    ) = GameInfo(
         id = id,
         identityKey = id,
         assetKey = id,
@@ -22,9 +28,9 @@ class GamesRowsTest {
         language = "",
         region = "",
         supportsSingleplayer = true,
-        supportsMultiplayer = false,
+        supportsMultiplayer = multi,
         minPlayers = 1,
-        maxPlayers = 1,
+        maxPlayers = maxPlayers,
         updatedAt = 0L,
         playlistDiscs = emptyList(),
     )
@@ -38,19 +44,21 @@ class GamesRowsTest {
         expanded: Set<String> = emptySet(),
         recents: List<String> = emptyList(),
         filter: String = "",
+        multiplayer: Boolean = false,
     ) = GamesState(
         items = items,
         filter = filter,
+        multiplayer = multiplayer,
         expandedSystems = expanded,
         recentGameIds = recents,
     )
 
     @Test
-    fun `filter leads, then one header per system in name order`() {
+    fun `the switch and filter lead, then one header per system in name order`() {
         val rows = gamesRows(state())
 
         assertEquals(
-            listOf(GamesRow.FILTER_KEY, "hdr-Genesis", "hdr-SNES"),
+            listOf(GamesRow.MULTIPLAYER_KEY, GamesRow.FILTER_KEY, "hdr-Genesis", "hdr-SNES"),
             rows.map { it.key },
         )
     }
@@ -60,7 +68,14 @@ class GamesRowsTest {
         val rows = gamesRows(state(expanded = setOf("SNES")))
 
         assertEquals(
-            listOf(GamesRow.FILTER_KEY, "hdr-Genesis", "hdr-SNES", "game-SNES-1", "game-SNES-2"),
+            listOf(
+                GamesRow.MULTIPLAYER_KEY,
+                GamesRow.FILTER_KEY,
+                "hdr-Genesis",
+                "hdr-SNES",
+                "game-SNES-1",
+                "game-SNES-2",
+            ),
             rows.map { it.key },
         )
     }
@@ -70,7 +85,7 @@ class GamesRowsTest {
         val rows = gamesRows(state(recents = listOf("3")))
 
         assertEquals(
-            listOf(GamesRow.FILTER_KEY, "hdr-$RECENTS_GROUP", "hdr-Genesis", "hdr-SNES"),
+            listOf(GamesRow.MULTIPLAYER_KEY, GamesRow.FILTER_KEY, "hdr-$RECENTS_GROUP", "hdr-Genesis", "hdr-SNES"),
             rows.map { it.key },
         )
     }
@@ -79,7 +94,50 @@ class GamesRowsTest {
     fun `the filter drops rows that do not match`() {
         val rows = gamesRows(state(filter = "sonic"))
 
-        assertEquals(listOf(GamesRow.FILTER_KEY, "hdr-Genesis"), rows.map { it.key })
+        assertEquals(listOf(GamesRow.MULTIPLAYER_KEY, GamesRow.FILTER_KEY, "hdr-Genesis"), rows.map { it.key })
+    }
+
+    @Test
+    fun `multiplayer keeps only games that take two or more players`() {
+        val bomberman = game("4", "Bomberman", "SNES", multi = true, maxPlayers = 4)
+        val flaggedSolo = game("5", "Solo", "SNES", multi = true, maxPlayers = 1)
+        val rows = gamesRows(
+            state(
+                items = listOf(zelda, bomberman, flaggedSolo, sonic),
+                expanded = setOf("SNES"),
+                multiplayer = true,
+            ),
+        )
+
+        assertEquals(
+            listOf(GamesRow.MULTIPLAYER_KEY, GamesRow.FILTER_KEY, "hdr-SNES", "game-SNES-4"),
+            rows.map { it.key },
+        )
+    }
+
+    @Test
+    fun `multiplayer drops solo games from recents too`() {
+        val bomberman = game("4", "Bomberman", "SNES", multi = true, maxPlayers = 4)
+        val rows = gamesRows(
+            state(
+                items = listOf(zelda, bomberman),
+                recents = listOf("1", "4"),
+                expanded = setOf(RECENTS_GROUP),
+                multiplayer = true,
+            ),
+        )
+
+        assertEquals(
+            listOf("game-$RECENTS_GROUP-4"),
+            rows.filter { it.key.startsWith("game-$RECENTS_GROUP") }.map { it.key },
+        )
+    }
+
+    @Test
+    fun `with no multiplayer games the cursor rests on the filter, not the switch`() {
+        val rows = gamesRows(state(multiplayer = true))
+
+        assertTrue(gamesCursor(rows, null) is GamesRow.Filter)
     }
 
     @Test
@@ -120,19 +178,28 @@ class GamesRowsTest {
     }
 
     @Test
-    fun `up from the filter wraps to the last row`() {
+    fun `up from the filter lands on the switch`() {
         val rows = gamesRows(state())
 
-        assertEquals("hdr-SNES", stepGamesCursor(rows, GamesRow.FILTER_KEY, NavDir.Up)?.key)
+        val up = stepGamesCursor(rows, GamesRow.FILTER_KEY, NavDir.Up)
+
+        assertTrue(up is GamesRow.Multiplayer)
     }
 
     @Test
-    fun `down off the last row wraps back to the filter`() {
+    fun `up from the switch wraps to the last row`() {
+        val rows = gamesRows(state())
+
+        assertEquals("hdr-SNES", stepGamesCursor(rows, GamesRow.MULTIPLAYER_KEY, NavDir.Up)?.key)
+    }
+
+    @Test
+    fun `down off the last row wraps back to the switch`() {
         val rows = gamesRows(state())
 
         val down = stepGamesCursor(rows, "hdr-SNES", NavDir.Down)
 
-        assertTrue(down is GamesRow.Filter)
+        assertTrue(down is GamesRow.Multiplayer)
     }
 
     @Test

@@ -105,7 +105,7 @@ void rename_content_stem_across_saves(
             continue;
         }
         const auto username = user_entry.path().filename().string();
-        if (username.empty() || username == "template" || username.front() == '.') {
+        if (username.empty() || username.front() == '.') {
             continue;
         }
         const auto user_dir = user_entry.path();

@@ -652,7 +652,9 @@ SessionPlan gather_session_clients(
     std::filesystem::path art_root,
     std::optional<SessionClientConnection> first_client,
     std::filesystem::path save_root,
-    bool allow_new_users) {
+    bool allow_new_users,
+    std::function<void(TcpStream, ClientHello)> divert_singleplayer,
+    std::function<ActiveSessionInfo()> session_info) {
     std::cout
         << "Waiting up to " << timeout.count()
         << "s for enough players on shared control listener"
@@ -699,6 +701,13 @@ SessionPlan gather_session_clients(
     auto selected_mode = std::optional<GameSessionMode>{};
     const auto deadline = std::chrono::steady_clock::now() + timeout;
 
+    const auto note_player_capacity = [&] {
+        if (plan.game.session_mode == GameSessionMode::Multiplayer && selected_game_info.has_value()) {
+            plan.game.player_capacity = static_cast<std::uint8_t>(
+                std::min<int>(selected_game_info->max_players, MaxRetroArchPorts));
+        }
+    };
+
     ClientId client_id = 1;
     if (first_client.has_value()) {
         client_id = static_cast<ClientId>(first_client->info.client_id + 1);
@@ -722,6 +731,7 @@ SessionPlan gather_session_clients(
             throw;
         }
         if (ready) {
+            note_player_capacity();
             assign_seats_welcome_and_save_username(plan);
             enforce_user_save_stem_for_plan(plan, save_root);
             return plan;
@@ -812,6 +822,10 @@ SessionPlan gather_session_clients(
         try {
             const auto first_payload = receive_control_payload(*stream);
             if (std::holds_alternative<ActiveSessionInfoRequest>(first_payload)) {
+                if (session_info) {
+                    stream->send_packet(serialize_packet(session_info()));
+                    continue;
+                }
                 ActiveSessionInfo idle{};
                 idle.active_slots = 0;
                 idle.max_slots = 1;
@@ -947,6 +961,13 @@ SessionPlan gather_session_clients(
                 }
                 stream->send_packet(serialize_packet(blocks));
             }
+            if (divert_singleplayer && authenticated_hello.session_mode == GameSessionMode::SinglePlayer) {
+                std::cout
+                    << "Singleplayer hello from " << authenticated_hello.username
+                    << " during the Multiplayer wait; handing it to the lobby.\n";
+                divert_singleplayer(std::move(*stream), std::move(authenticated_hello));
+                continue;
+            }
             if (!valid_player_count(authenticated_hello.requested_players)) {
                 throw std::runtime_error("session client requested too many players");
             }
@@ -1019,6 +1040,7 @@ SessionPlan gather_session_clients(
         throw std::runtime_error(message.str());
     }
 
+    note_player_capacity();
     assign_seats_welcome_and_save_username(plan);
     enforce_user_save_stem_for_plan(plan, save_root);
     return plan;

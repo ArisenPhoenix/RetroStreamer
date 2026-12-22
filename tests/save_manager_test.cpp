@@ -265,7 +265,8 @@ void test_users(const fs::path& root) {
         require_refused([&] { create_save_user(root, name); }, name);
         require_refused([&] { delete_save_user(root, name); }, name);
     }
-    require(fs::is_directory(root / "template"), "template stays");
+    require(!fs::exists(root / "template"), "the template has left the users");
+    require(fs::is_directory(user_template_directory() / "saves"), "for its own place");
 }
 
 } // namespace

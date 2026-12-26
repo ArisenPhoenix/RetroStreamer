@@ -267,6 +267,20 @@ void ensure_lrps2_virtual_display_options() {
     });
 }
 
+// With its CPU and GPU on separate threads Dolphin can stop for good while a game boots
+// (Super Smash Bros. Melee: 8 of 18 launches, and none of 15 with this off).
+void ensure_dolphin_single_core(const std::filesystem::path& core_path) {
+    if (core_file_key(core_path) != "dolphin") {
+        return;
+    }
+    // Distros disagree on corename; update both.
+    for (const auto* dir : {"dolphin-emu", "Dolphin"}) {
+        if (const auto path = retroarch_core_opt_path(dir); !path.empty()) {
+            upsert_core_opt_file(path, {{"dolphin_main_cpu_thread", "disabled"}});
+        }
+    }
+}
+
 void apply_retroarch_resolution_scale(
     const std::filesystem::path& core_path,
     int resolution_scale) {
@@ -557,6 +571,7 @@ std::filesystem::path write_retroarch_input_override(
     if (realtime_pacing || capture_fullscreen) {
         ensure_lrps2_virtual_display_options();
     }
+    ensure_dolphin_single_core(core_path);
     apply_retroarch_resolution_scale(core_path, resolution_scale);
     if (core_file_key(core_path) == "melonds" || system_key == "nds") {
         apply_nds_screen_layout(display_layout);

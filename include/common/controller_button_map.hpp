@@ -30,9 +30,13 @@ enum class ControllerMapFamily : std::uint8_t {
     Dual = 4,
     /** PS1 / PS2 / PSP — one profile for all PlayStation kinds. */
     Psx = 5,
+    // These used Standard before they had their own; see controller_map_document_from_json.
+    GameCube = 6,
+    N64 = 7,
+    Snes = 8,
 };
 
-inline constexpr std::size_t ControllerMapFamilyCount = 6;
+inline constexpr std::size_t ControllerMapFamilyCount = 9;
 
 /**
  * What a remappable physical control does when pressed.
@@ -157,6 +161,7 @@ struct ControllerMapDocument {
 
 /** JSON object with version + families.<id>.{swap_nw,swap_se,select,…}. */
 std::string controller_map_document_to_json(const ControllerMapDocument& document);
+/** GameCube, N64 and Snes copy Standard when a document from an older version lacks them. */
 std::optional<ControllerMapDocument> controller_map_document_from_json(std::string_view json);
 
 bool controller_map_document_save_file(

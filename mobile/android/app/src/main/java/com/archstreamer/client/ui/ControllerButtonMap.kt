@@ -18,7 +18,13 @@ enum class ControllerMapFamily(val id: String, val title: String) {
     Gb("gb", "GB / GBC"),
     Dual("dual", "DS / 3DS"),
     Psx("psx", "PSX"),
+    GameCube("gamecube", "GameCube / Wii"),
+    N64("n64", "N64"),
+    Snes("snes", "NES / SNES"),
     ;
+
+    /** Used Standard before it had its own, so copies it when nothing is saved yet. */
+    val startsFromStandard: Boolean get() = this == GameCube || this == N64 || this == Snes
 
     companion object {
         fun fromId(id: String): ControllerMapFamily =
@@ -35,6 +41,9 @@ enum class ControllerMapFamily(val id: String, val title: String) {
                     key.contains("nintendo switch") -> Switch
                 key == "ps1" || key == "ps2" || key == "psp" || key == "psx" ||
                     key.contains("playstation") -> Psx
+                key == "gamecube" || key == "gc" || key == "ngc" || key == "wii" -> GameCube
+                key == "n64" -> N64
+                key == "snes" || key == "sfc" || key == "nes" || key == "famicom" -> Snes
                 else -> Standard
             }
         }
@@ -331,6 +340,8 @@ object ControllerMapStore {
         val familiesObj = root.optJSONObject("families") ?: JSONObject()
         val profiles = ControllerMapFamily.entries.associateWith { family ->
             val obj = familiesObj.optJSONObject(family.id)
+                ?: familiesObj.optJSONObject(ControllerMapFamily.Standard.id)
+                    .takeIf { family.startsFromStandard }
             if (obj != null) decodeProfile(obj) else ControllerMapProfile.DEFAULT
         }
         return ControllerMapDocument(

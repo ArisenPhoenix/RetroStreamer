@@ -198,6 +198,12 @@ std::string_view controller_map_family_id(ControllerMapFamily family) {
         return "dual";
     case ControllerMapFamily::Psx:
         return "psx";
+    case ControllerMapFamily::GameCube:
+        return "gamecube";
+    case ControllerMapFamily::N64:
+        return "n64";
+    case ControllerMapFamily::Snes:
+        return "snes";
     }
     return "standard";
 }
@@ -216,6 +222,12 @@ std::string_view controller_map_family_title(ControllerMapFamily family) {
         return "DS / 3DS";
     case ControllerMapFamily::Psx:
         return "PSX";
+    case ControllerMapFamily::GameCube:
+        return "GameCube / Wii";
+    case ControllerMapFamily::N64:
+        return "N64";
+    case ControllerMapFamily::Snes:
+        return "NES / SNES";
     }
     return "Standard";
 }
@@ -238,6 +250,15 @@ std::optional<ControllerMapFamily> controller_map_family_from_id(std::string_vie
     }
     if (id == "psx") {
         return ControllerMapFamily::Psx;
+    }
+    if (id == "gamecube") {
+        return ControllerMapFamily::GameCube;
+    }
+    if (id == "n64") {
+        return ControllerMapFamily::N64;
+    }
+    if (id == "snes") {
+        return ControllerMapFamily::Snes;
     }
     return std::nullopt;
 }
@@ -263,6 +284,15 @@ ControllerMapFamily controller_map_family_from_system_key(std::string_view syste
     if (key == "ps1" || key == "ps2" || key == "psp" || key == "psx" ||
         key.find("playstation") != std::string::npos) {
         return ControllerMapFamily::Psx;
+    }
+    if (key == "gamecube" || key == "gc" || key == "ngc" || key == "wii") {
+        return ControllerMapFamily::GameCube;
+    }
+    if (key == "n64") {
+        return ControllerMapFamily::N64;
+    }
+    if (key == "snes" || key == "sfc" || key == "nes" || key == "famicom") {
+        return ControllerMapFamily::Snes;
     }
     return ControllerMapFamily::Standard;
 }
@@ -642,6 +672,8 @@ std::optional<ControllerMapDocument> controller_map_document_from_json(std::stri
             const auto id = std::string(controller_map_family_id(family));
             if (families.contains(id)) {
                 document.profiles[i] = profile_from_json(families.at(id));
+            } else if (family >= ControllerMapFamily::GameCube) {
+                document.profiles[i] = document.profile(ControllerMapFamily::Standard);
             }
         }
     }

@@ -17,6 +17,9 @@ enum class OverlaySystemFamily(val id: String, val title: String) {
     Gb("gb", "GB / GBC"),
     Dual("dual", "DS / 3DS"),
     Psx("psx", "PSX"),
+    GameCube("gamecube", "GameCube / Wii"),
+    N64("n64", "N64"),
+    Snes("snes", "NES / SNES"),
     ;
 
     companion object {
@@ -142,6 +145,11 @@ object OverlayProfileStore {
 
     fun load(prefs: SharedPreferences, family: OverlaySystemFamily): OverlayProfile {
         val prefix = "overlay.${family.id}."
+        if (OverlaySystemFamily.toMapFamily(family).startsFromStandard &&
+            !prefs.contains(prefix + "layout")
+        ) {
+            return load(prefs, OverlaySystemFamily.Standard)
+        }
         val layoutStored = OverlayLayoutMode.fromId(
             prefs.getString(prefix + "layout", OverlayLayoutMode.Auto.id) ?: OverlayLayoutMode.Auto.id,
         )
@@ -284,7 +292,10 @@ object OverlayProfileStore {
             val root = JSONObject(raw)
             val families = root.optJSONObject("families") ?: return@runCatching null
             OverlaySystemFamily.entries.associateWith { family ->
-                val obj = families.optJSONObject(family.id) ?: return@associateWith OverlayProfile.DEFAULT
+                val obj = families.optJSONObject(family.id)
+                    ?: families.optJSONObject(OverlaySystemFamily.Standard.id)
+                        .takeIf { OverlaySystemFamily.toMapFamily(family).startsFromStandard }
+                    ?: return@associateWith OverlayProfile.DEFAULT
                 val landscape = OverlayItemCodec.decode(obj.optJSONArray("items_landscape")?.toString())
                 val portrait = OverlayItemCodec.decode(obj.optJSONArray("items_portrait")?.toString())
                     ?: landscape

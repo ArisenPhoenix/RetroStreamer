@@ -106,6 +106,11 @@ std::optional<CoreChoice> LibretroCoreRegistry::system_core(std::string system_k
     return std::nullopt;
 }
 
+std::string LibretroCoreRegistry::system_name(std::string system_key) const {
+    const auto it = systems_.find(normalize_token(std::move(system_key)));
+    return it == systems_.end() ? std::string{} : it->second.display_name;
+}
+
 std::optional<CoreChoice> LibretroCoreRegistry::find_for_content(const std::filesystem::path& content_path) const {
     const auto extension = normalize_extension(content_path.extension().string());
     const auto it = extension_to_system_.find(extension);

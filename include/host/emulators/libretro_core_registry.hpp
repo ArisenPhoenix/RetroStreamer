@@ -26,6 +26,8 @@ public:
     static std::vector<std::filesystem::path> default_core_dirs();
 
     std::optional<CoreChoice> system_core(std::string system_key) const;
+    /** Display name of a known system, whether or not a core is installed. Empty if unknown. */
+    std::string system_name(std::string system_key) const;
     std::optional<CoreChoice> find_for_content(const std::filesystem::path& content_path) const;
 
 private:

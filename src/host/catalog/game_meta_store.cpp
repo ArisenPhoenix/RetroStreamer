@@ -784,65 +784,48 @@ void apply_record_identity_to_game_info(const GameMetaRecord& row, GameInfo& inf
 
 } // namespace
 
-void GameMetaStore::bind_scanned_game(
-    GameInfo& info,
-    const std::filesystem::path& content_path) {
+std::optional<GameMetaRecord> GameMetaStore::find_by_content_stem_column(
+    std::string_view stem,
+    std::string_view system_key) const {
+    if (db_ == nullptr || stem.empty()) {
+        return std::nullopt;
+    }
+    constexpr const char* kSql =
+        "SELECT game_id, system_key, system_name, display_name, canonical_name, core_name,"
+        " asset_key, identity_key, version, language, region, content_stem,"
+        " created_at, updated_at, source, content_path"
+        " FROM game_meta WHERE content_stem=? AND (system_key=? OR ?='')"
+        " ORDER BY"
+        " CASE WHEN source='meta_json' THEN 0 ELSE 1 END,"
+        " CASE WHEN system_key=? THEN 0 ELSE 1 END"
+        " LIMIT 1;";
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db_, kSql, -1, &stmt, nullptr) != SQLITE_OK) {
+        return std::nullopt;
+    }
+    const auto stem_s = std::string(stem);
+    const auto system_s = std::string(system_key);
+    sqlite3_bind_text(stmt, 1, stem_s.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 2, system_s.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 3, system_s.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 4, system_s.c_str(), -1, SQLITE_TRANSIENT);
+    std::optional<GameMetaRecord> out;
+    if (sqlite3_step(stmt) == SQLITE_ROW) {
+        out = row_from_stmt(stmt);
+    }
+    sqlite3_finalize(stmt);
+    return out;
+}
+
+std::optional<GameMetaRecord> GameMetaStore::match_scanned_game(
+    const GameInfo& info,
+    const std::filesystem::path& content_path) const {
     if (db_ == nullptr || content_path.empty() || info.id.empty()) {
-        return;
+        return std::nullopt;
     }
     const auto path_s = content_path.lexically_normal().string();
     const auto stem = to_lower_copy(content_path.stem().string());
-    const auto provisional_id = info.id;
-
-    auto find_by_content_stem_column = [&](std::string_view needle)
-        -> std::optional<GameMetaRecord> {
-        if (needle.empty()) {
-            return std::nullopt;
-        }
-        constexpr const char* kSql =
-            "SELECT game_id, system_key, system_name, display_name, canonical_name, core_name,"
-            " asset_key, identity_key, version, language, region, content_stem,"
-            " created_at, updated_at, source, content_path"
-            " FROM game_meta WHERE content_stem=? AND (system_key=? OR ?='')"
-            " ORDER BY"
-            " CASE WHEN source='meta_json' THEN 0 ELSE 1 END,"
-            " CASE WHEN system_key=? THEN 0 ELSE 1 END"
-            " LIMIT 1;";
-        sqlite3_stmt* stmt = nullptr;
-        if (sqlite3_prepare_v2(db_, kSql, -1, &stmt, nullptr) != SQLITE_OK) {
-            return std::nullopt;
-        }
-        const auto needle_s = std::string(needle);
-        sqlite3_bind_text(stmt, 1, needle_s.c_str(), -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(stmt, 2, info.system_key.c_str(), -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(stmt, 3, info.system_key.c_str(), -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(stmt, 4, info.system_key.c_str(), -1, SQLITE_TRANSIENT);
-        std::optional<GameMetaRecord> out;
-        if (sqlite3_step(stmt) == SQLITE_ROW) {
-            out = row_from_stmt(stmt);
-        }
-        sqlite3_finalize(stmt);
-        return out;
-    };
-
-    auto fold_stale_into = [&](std::string_view stale_id, const GameMetaRecord& survivor) {
-        if (stale_id.empty() || stale_id == survivor.game_id) {
-            return;
-        }
-        if (auto stale = find_by_id(stale_id); stale && stale->game_id != survivor.game_id) {
-            // Different builds of the same title are intentional catalog rows.
-            if (!same_catalog_version(stale->version, survivor.version)) {
-                return;
-            }
-            (void)migrate_user_games_game_id(stale_id, survivor.game_id);
-            (void)migrate_play_modes_game_id(stale_id, survivor.game_id);
-            (void)reassign_aliases_game_id(stale_id, survivor.game_id);
-            (void)delete_game(stale_id);
-        }
-        (void)upsert_alias(game_meta_alias::kCatalogId, stale_id, {}, survivor.game_id);
-        (void)upsert_alias(
-            game_meta_alias::kCatalogId, stale_id, survivor.system_key, survivor.game_id);
-    };
+    const auto& provisional_id = info.id;
 
     // Prefer durable identity over path-derived stem matches so edited rows win
     // over resurrected catalog clones that still own the raw ROM stem alias.
@@ -909,16 +892,53 @@ void GameMetaStore::bind_scanned_game(
         accept_existing(existing, /*require_same_version=*/true);
     }
     if (!existing) {
-        existing = find_by_content_stem_column(stem);
+        existing = find_by_content_stem_column(stem, info.system_key);
         accept_existing(existing, /*require_same_version=*/true);
     }
+    return existing;
+}
+
+void GameMetaStore::bind_scanned_game(
+    GameInfo& info,
+    const std::filesystem::path& content_path) {
+    if (db_ == nullptr || content_path.empty() || info.id.empty()) {
+        return;
+    }
+    const auto path_s = content_path.lexically_normal().string();
+    const auto stem = to_lower_copy(content_path.stem().string());
+    const auto provisional_id = info.id;
+
+    auto fold_stale_into = [&](std::string_view stale_id, const GameMetaRecord& survivor) {
+        if (stale_id.empty() || stale_id == survivor.game_id) {
+            return;
+        }
+        if (auto stale = find_by_id(stale_id); stale && stale->game_id != survivor.game_id) {
+            // Different builds of the same title are intentional catalog rows.
+            if (!same_catalog_version(stale->version, survivor.version)) {
+                return;
+            }
+            (void)migrate_user_games_game_id(stale_id, survivor.game_id);
+            (void)migrate_play_modes_game_id(stale_id, survivor.game_id);
+            (void)reassign_aliases_game_id(stale_id, survivor.game_id);
+            (void)delete_game(stale_id);
+        }
+        (void)upsert_alias(game_meta_alias::kCatalogId, stale_id, {}, survivor.game_id);
+        (void)upsert_alias(
+            game_meta_alias::kCatalogId, stale_id, survivor.system_key, survivor.game_id);
+    };
+
+    auto same_system = [&](const GameMetaRecord& row) {
+        return info.system_key.empty() || row.system_key.empty()
+            || row.system_key == info.system_key;
+    };
+    auto existing = match_scanned_game(info, content_path);
 
     if (existing) {
         // Fold scanned provisional id + any other primary that claims this ROM stem
         // on the same system (same version only — see fold_stale_into).
         fold_stale_into(provisional_id, *existing);
         if (!stem.empty()) {
-            if (auto stem_claim = find_by_content_stem_column(stem);
+            if (auto stem_claim = find_by_content_stem_column(stem, info.system_key);
                 stem_claim && stem_claim->game_id != existing->game_id
                 && same_system(*stem_claim)
                 && same_catalog_version(stem_claim->version, existing->version)) {

@@ -6,6 +6,8 @@ Public headers of `archstreamer_catalog`, which may use only `contracts`,
 This library owns:
 
 - game catalog scanning, repair, and settings (`GameConfig`);
+- recognising games in files and folders (`game_recognition.hpp`) and registering them
+  (`game_import.hpp`);
 - the game metadata store and its edit log;
 - listing and deleting saves (`save_manager.hpp`), and the user profiles they belong
   to (`save_users.hpp`);

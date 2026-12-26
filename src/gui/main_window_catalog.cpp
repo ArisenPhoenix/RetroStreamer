@@ -1,6 +1,7 @@
 #include "main_window.hpp"
 
 #ifdef ARCHSTREAMER_HAS_HOST
+#include "add_games_dialog.hpp"
 #include "common/game_identity.hpp"
 #include "host/catalog/catalog_ops.hpp"
 #include "host/catalog/game_meta_edit_log.hpp"
@@ -425,6 +426,7 @@ QWidget* MainWindow::build_catalog_tab() {
     root->addLayout(filter_row);
 
     auto* ops = new QHBoxLayout();
+    auto* add_games_btn = new QPushButton("Add games…", page);
     auto* edit_btn = new QPushButton("Edit game…", page);
     auto* normalize_btn = new QPushButton("Normalize names…", page);
     auto* add_alias_btn = new QPushButton("Add alias…", page);
@@ -432,6 +434,7 @@ QWidget* MainWindow::build_catalog_tab() {
     auto* del_game_btn = new QPushButton("Delete game…", page);
     auto* view_edit_btn = new QPushButton("View edit…", page);
     auto* rollback_btn = new QPushButton("Rollback edit…", page);
+    ops->addWidget(add_games_btn);
     ops->addWidget(edit_btn);
     ops->addWidget(normalize_btn);
     ops->addWidget(add_alias_btn);
@@ -628,6 +631,21 @@ QWidget* MainWindow::build_catalog_tab() {
 
     connect(catalog_refresh_, &QPushButton::clicked, this, [this] { refresh_catalog_browser(); });
     connect(catalog_filter_, &QLineEdit::textChanged, this, [this] { refresh_catalog_browser(); });
+
+    connect(add_games_btn, &QPushButton::clicked, this, [this] {
+        GameImportOptions options;
+        options.rom_root = rom_root_path();
+        options.meta_root = meta_root_path();
+        options.dlc_root = dlc_root_path();
+        AddGamesDialog dialog(options, host_running(), this);
+        dialog.exec();
+        if (dialog.registered_any()) {
+            refresh_catalog_browser();
+            if (!host_running()) {
+                load_host_games();
+            }
+        }
+    });
 
     connect(edit_btn, &QPushButton::clicked, this, [this] {
         GameMetaStore store;

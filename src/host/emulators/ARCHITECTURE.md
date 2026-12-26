@@ -4,7 +4,8 @@ Implements `archstreamer_emulators`: finding, configuring, starting and stopping
 the emulators.
 
 This includes RetroArch process and config helpers, the Switch and Nintendo DS
-backends, save-profile handling, standalone emulator resolution, and reaping
+backends, save-profile handling, standalone emulator resolution, reading and
+unpacking archives with `7z` (`archive_tool.hpp`), and reaping
 emulator processes left behind by an earlier host.
 
 Session code calls into this library for emulator facts, then keeps runtime

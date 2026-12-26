@@ -171,6 +171,14 @@ public:
         std::string_view system_key = {}) const;
 
     /**
+     * The row bind_scanned_game would attach this game to: content_path, then
+     * scanned id, then stem aliases. Empty when it would insert a new row.
+     */
+    std::optional<GameMetaRecord> match_scanned_game(
+        const GameInfo& info,
+        const std::filesystem::path& content_path) const;
+
+    /**
      * Directory scan ingest (DB is authoritative for identity):
      * - Match existing row by content_path, then scanned id, then stem aliases.
      * - If matched: keep DB identity fields; refresh content_path / core;
@@ -295,6 +303,9 @@ private:
     bool exec(const char* sql);
     bool exec_quiet(const char* sql);
     std::optional<GameMetaRecord> load_by_id_stmt(std::string_view game_id) const;
+    std::optional<GameMetaRecord> find_by_content_stem_column(
+        std::string_view stem,
+        std::string_view system_key) const;
     std::optional<std::string> lookup_alias_game_id(
         std::string_view kind,
         std::string_view value,

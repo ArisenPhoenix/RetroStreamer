@@ -1,6 +1,7 @@
 #include "host/emulators/switch/ryujinx_title_updates.hpp"
 
 #include "common/dlc_paths.hpp"
+#include "host/emulators/archive_tool.hpp"
 #include "host/emulators/switch_save_share.hpp"
 
 #include <nlohmann/json.hpp>
@@ -15,13 +16,9 @@
 #include <iostream>
 #include <optional>
 #include <regex>
-#include <spawn.h>
 #include <string>
 #include <string_view>
-#include <sys/wait.h>
 #include <vector>
-
-extern char** environ;
 
 namespace archstreamer {
 namespace {
@@ -756,10 +753,6 @@ std::string lower_ext(const std::filesystem::path& path) {
     return ext;
 }
 
-bool is_archive_ext(std::string_view ext) {
-    return ext == ".7z" || ext == ".zip" || ext == ".rar";
-}
-
 bool dir_has_child(const std::filesystem::path& dir, const char* name) {
     std::error_code ec;
     return std::filesystem::is_directory(dir / name, ec) && !ec;
@@ -803,65 +796,6 @@ std::filesystem::path descend_single_wrapper(const std::filesystem::path& dir) {
     return dir;
 }
 
-std::optional<std::filesystem::path> find_7z() {
-    const char* path_env = std::getenv("PATH");
-    if (path_env == nullptr || *path_env == '\0') {
-        return std::nullopt;
-    }
-    std::string_view rest(path_env);
-    while (!rest.empty()) {
-        const auto colon = rest.find(':');
-        const auto dir = rest.substr(0, colon == std::string_view::npos ? rest.size() : colon);
-        rest = colon == std::string_view::npos ? std::string_view{} : rest.substr(colon + 1);
-        if (dir.empty()) {
-            continue;
-        }
-        for (const char* name : {"7z", "7zz", "7za"}) {
-            const auto candidate = std::filesystem::path(std::string(dir)) / name;
-            std::error_code ec;
-            if (std::filesystem::is_regular_file(candidate, ec) && !ec) {
-                return candidate;
-            }
-        }
-    }
-    return std::nullopt;
-}
-
-bool run_7z_extract(const std::filesystem::path& tool, const std::filesystem::path& archive, const std::filesystem::path& dest) {
-    const auto tool_s = tool.string();
-    const auto archive_s = archive.string();
-    const auto out_flag = std::string("-o") + dest.string();
-    const char* argv[] = {
-        tool_s.c_str(),
-        "x",
-        "-y",
-        "-bd",
-        out_flag.c_str(),
-        archive_s.c_str(),
-        nullptr,
-    };
-    pid_t pid = 0;
-    const auto spawned = posix_spawnp(
-        &pid,
-        tool_s.c_str(),
-        nullptr,
-        nullptr,
-        const_cast<char**>(argv),
-        environ);
-    if (spawned != 0) {
-        return false;
-    }
-    int status = 0;
-    if (waitpid(pid, &status, 0) < 0) {
-        return false;
-    }
-    if (!WIFEXITED(status)) {
-        return false;
-    }
-    const auto code = WEXITSTATUS(status);
-    return code == 0 || code == 1;
-}
-
 std::filesystem::path materialize_texture_pack(const std::filesystem::path& pack) {
     std::error_code ec;
     if (std::filesystem::is_directory(pack, ec) && !ec) {
@@ -870,14 +804,13 @@ std::filesystem::path materialize_texture_pack(const std::filesystem::path& pack
     if (!std::filesystem::is_regular_file(pack, ec) || ec) {
         return {};
     }
-    if (!is_archive_ext(lower_ext(pack))) {
+    if (!is_archive_file(pack)) {
         std::cerr
             << "Ryujinx texture pack: " << pack
             << " is not a directory or .7z/.zip/.rar\n";
         return {};
     }
-    const auto tool = find_7z();
-    if (!tool.has_value()) {
+    if (!find_7z().has_value()) {
         std::cerr
             << "Ryujinx texture pack: " << pack.filename().string()
             << " needs 7z on PATH to unpack\n";
@@ -897,7 +830,7 @@ std::filesystem::path materialize_texture_pack(const std::filesystem::path& pack
     }
     std::filesystem::remove_all(dest, ec);
     std::filesystem::create_directories(dest, ec);
-    if (ec || !run_7z_extract(*tool, pack, dest)) {
+    if (ec || !extract_archive(pack, {}, dest)) {
         std::cerr << "Ryujinx texture pack: failed to unpack " << pack << '\n';
         std::filesystem::remove_all(dest, ec);
         return {};

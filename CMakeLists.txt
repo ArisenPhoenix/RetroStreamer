@@ -491,6 +491,7 @@ if(ARCHSTREAMER_BUILD_HOST)
         src/host/emulators/switch/ryujinx_game_cache.cpp
         src/host/emulators/switch/ryujinx_launch_env.cpp
         src/host/emulators/switch/ryujinx_startup_watchdog.cpp
+        src/host/emulators/archive_tool.cpp
         src/host/emulators/switch/ryujinx_title_updates.cpp
         src/host/emulators/switch/ryujinx_user_profile.cpp
         src/host/emulators/switch/switch_backend.cpp
@@ -541,6 +542,8 @@ if(ARCHSTREAMER_BUILD_HOST)
         src/host/catalog/catalog_repair.cpp
         src/host/catalog/game_catalog.cpp
         src/host/catalog/game_catalog_scanner.cpp
+        src/host/catalog/game_import.cpp
+        src/host/catalog/game_recognition.cpp
         src/host/catalog/game_meta_edit_log.cpp
         src/host/catalog/game_meta_store.cpp
         src/host/catalog/save_entry.cpp
@@ -720,6 +723,13 @@ if(ARCHSTREAMER_BUILD_HOST)
                 RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
             add_test(NAME save_manager COMMAND save_manager_test)
             set_tests_properties(save_manager PROPERTIES TIMEOUT 30)
+            add_executable(game_import_test tests/game_import_test.cpp)
+            target_link_libraries(game_import_test PRIVATE archstreamer_catalog)
+            # Same reason as save_manager_test.
+            set_target_properties(game_import_test PROPERTIES
+                RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
+            add_test(NAME game_import COMMAND game_import_test)
+            set_tests_properties(game_import PROPERTIES TIMEOUT 30)
             add_executable(user_login_test tests/user_login_test.cpp)
             target_link_libraries(user_login_test PRIVATE
                 archstreamer_catalog archstreamer_admin ${ARCHSTREAMER_CADENCE_LINK_TARGET})
@@ -897,6 +907,8 @@ if(Qt6Widgets_FOUND)
     # side so the window code never tests ARCHSTREAMER_HAS_HOST itself.
     if(ARCHSTREAMER_BUILD_HOST)
         list(APPEND ARCHSTREAMER_GUI_SOURCES
+            src/gui/add_games_dialog.cpp
+            src/gui/add_games_dialog.hpp
             src/gui/gui_host_runner.cpp
             src/gui/gui_host_runner.hpp
             src/gui/main_window_host.cpp

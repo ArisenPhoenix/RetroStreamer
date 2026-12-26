@@ -115,6 +115,7 @@ if (store->ready()) {
 | `find_by_id` | Exact catalog id |
 | `find_by_content_path` | Exact ROM path |
 | `resolve(key, system_key?)` | Id or any alias (scoped then global) |
+| `match_scanned_game` | The row `bind_scanned_game` would use; read-only |
 | `bind_scanned_game` | Path/id/stem bind; keep DB identity; fold stale clones |
 | `write_meta_sidecar` | Persist DB identity into `ROMS/Meta/*.json` |
 | `sync_from_catalog` | Prefer `bind_scanned_game` for each hosted path |
@@ -145,6 +146,42 @@ not by reading Ryujinx at display time.
 Active↔save binding and file-save labels also prefer `resolve` (exact path/stem
 equality only when meta has no row yet). Parent-folder / extension heuristics
 remain a last resort for system key when no alias exists.
+
+## Registering games
+
+Catalog tab → **Add games…**. Each game is a card: its file, system, name, version,
+language, region and player counts, plus the update and DLC files and `.m3m` fields for
+a Switch game that has them.
+
+`recognise_games` (`game_recognition.hpp`) fills the cards in from files or a folder
+(the files directly in it). Archives are looked into, not unpacked. In order of trust:
+
+- Headers: the system of an `.iso`, `.chd` or `.rvz`, the title id of an `.nsp`, and the
+  size a Switch file must have, so a half-finished download is refused.
+- Tags at the end of the name: region, languages, version, `(Update)`, `(DLC)`.
+- Fuzzy title comparison, only to pick a readable name from the archive or folder, to
+  match an update or DLC to its game when no title id settles it, and to mention a
+  catalog entry that looks the same. It never renames or merges anything by itself.
+
+`GameImportContext::plan` (`game_import.hpp`) checks the cards without writing anything;
+`register_games` then, per game:
+
+1. Unpacks what needs it (`7z` for archives, `nsz` for `.nsz`/`.xcz`) into a temporary
+   folder beside `Games`. A DS `.zip` is used as it is.
+2. Copies (or moves) the file to `Games/<System>/<title (version)>.<ext>`, the only
+   name the scan accepts. `.cue`, `.m3u` and `.m3m` bring the files they list and get
+   a folder of their own. A file already in the library is renamed where it is.
+3. Puts updates and DLC in `DLC/Switch/<game_id>/`, under the names the launcher looks
+   for: `<title> [<title id>][v<version>][UPD].nsp` or `<title> [<title id>][DLC].nsp`.
+4. Writes the `.m3m`, if any. The ROM behind it keeps its own name.
+5. Writes the Meta JSON last, since the scan ignores a game until it has one.
+
+A game that fails or is stopped part way is undone. Afterwards the library is scanned,
+and a game only counts as registered if the catalog lists it. A running host picks up
+new games when it restarts.
+
+`match_scanned_game` answers which existing row a scan would attach a file to, so a
+new game cannot silently merge into another one.
 
 ## Follow-ups
 

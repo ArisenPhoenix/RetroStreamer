@@ -920,6 +920,8 @@ if(Qt6Widgets_FOUND)
             src/gui/main_window_catalog.cpp
             src/gui/paths_panel_host.cpp
             src/gui/profile_controls_host.cpp
+            src/gui/steam_rom_manager.cpp
+            src/gui/steam_rom_manager.hpp
         )
     else()
         list(APPEND ARCHSTREAMER_GUI_SOURCES

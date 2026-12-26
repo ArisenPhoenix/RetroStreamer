@@ -77,6 +77,13 @@ void create_host_path_rows(PathsPanel& panel, QWidget* parent) {
     panel.native_host_runner->setToolTip(
         "When running as a Flatpak, Host start uses flatpak-spawn --host on this binary.\n"
         "Point it at a native host_runner built outside the sandbox (gamecope/uinput/Switch).");
+
+    panel.steam_rom_manager = new QLineEdit(parent);
+    panel.steam_rom_manager->setPlaceholderText("auto (tools/srm, steam-rom-manager or Flatpak)");
+    panel.steam_rom_manager->setToolTip(
+        "The Steam ROM Manager program or AppImage that the Catalog tab opens.\n"
+        "Leave blank to find it.");
+    panel.steam_rom_manager_browse = new QPushButton("Browse…", parent);
 }
 
 std::vector<GameArtImportTarget> scan_art_import_targets(

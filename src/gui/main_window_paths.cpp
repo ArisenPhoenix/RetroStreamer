@@ -91,6 +91,14 @@ QWidget* MainWindow::build_paths_tab() {
         form->addRow("Logs root", log_root_row);
     }
     add_optional_row(form, "Native host_runner", paths_.native_host_runner);
+    if (paths_.steam_rom_manager != nullptr) {
+        auto* manager_row = new QWidget(form_box);
+        auto* manager_layout = new QHBoxLayout(manager_row);
+        manager_layout->setContentsMargins(0, 0, 0, 0);
+        manager_layout->addWidget(paths_.steam_rom_manager, 1);
+        manager_layout->addWidget(paths_.steam_rom_manager_browse);
+        form->addRow("Steam ROM Manager", manager_row);
+    }
 
     connect_path_fields();
     update_save_root_status();
@@ -183,6 +191,19 @@ void MainWindow::connect_path_fields() {
     if (paths_.native_host_runner != nullptr) {
         connect(paths_.native_host_runner, &QLineEdit::editingFinished, this, [this] {
             persist_settings_if_idle();
+        });
+    }
+    if (paths_.steam_rom_manager != nullptr) {
+        connect(paths_.steam_rom_manager, &QLineEdit::editingFinished, this, [this] {
+            persist_settings_if_idle();
+        });
+        connect(paths_.steam_rom_manager_browse, &QPushButton::clicked, this, [this] {
+            const auto path = QFileDialog::getOpenFileName(
+                this, "Choose Steam ROM Manager", path_field_text(paths_.steam_rom_manager));
+            if (!path.isEmpty()) {
+                paths_.steam_rom_manager->setText(path);
+                persist_settings_if_idle();
+            }
         });
     }
 }
@@ -441,6 +462,11 @@ void MainWindow::load_path_settings(QSettings& settings) {
         paths_.native_host_runner->setText(
             settings.value(QStringLiteral("host/nativeHostRunner")).toString());
     }
+    if (paths_.steam_rom_manager != nullptr) {
+        const QSignalBlocker blocker(paths_.steam_rom_manager);
+        paths_.steam_rom_manager->setText(
+            settings.value(QStringLiteral("host/steamRomManager")).toString());
+    }
 }
 
 void MainWindow::save_path_settings(QSettings& settings) {
@@ -481,6 +507,11 @@ void MainWindow::save_path_settings(QSettings& settings) {
         settings.setValue(
             QStringLiteral("host/nativeHostRunner"),
             path_field_text(paths_.native_host_runner));
+    }
+    if (paths_.steam_rom_manager != nullptr) {
+        settings.setValue(
+            QStringLiteral("host/steamRomManager"),
+            path_field_text(paths_.steam_rom_manager));
     }
 }
 

@@ -7,6 +7,7 @@
 #include "host/catalog/game_meta_edit_log.hpp"
 #include "host/catalog/game_meta_store.hpp"
 #include "host/catalog/save_manager.hpp"
+#include "steam_rom_manager.hpp"
 #endif
 
 #include <QAbstractItemView>
@@ -427,6 +428,10 @@ QWidget* MainWindow::build_catalog_tab() {
 
     auto* ops = new QHBoxLayout();
     auto* add_games_btn = new QPushButton("Add games…", page);
+    auto* srm_btn = new QPushButton("Steam ROM Manager", page);
+    srm_btn->setToolTip(
+        "Open Steam ROM Manager to choose artwork.\n"
+        "Then use Refresh Art from Steam on the Settings tab to bring it in.");
     auto* edit_btn = new QPushButton("Edit game…", page);
     auto* normalize_btn = new QPushButton("Normalize names…", page);
     auto* add_alias_btn = new QPushButton("Add alias…", page);
@@ -435,6 +440,7 @@ QWidget* MainWindow::build_catalog_tab() {
     auto* view_edit_btn = new QPushButton("View edit…", page);
     auto* rollback_btn = new QPushButton("Rollback edit…", page);
     ops->addWidget(add_games_btn);
+    ops->addWidget(srm_btn);
     ops->addWidget(edit_btn);
     ops->addWidget(normalize_btn);
     ops->addWidget(add_alias_btn);
@@ -644,6 +650,21 @@ QWidget* MainWindow::build_catalog_tab() {
             if (!host_running()) {
                 load_host_games();
             }
+        }
+    });
+
+    connect(srm_btn, &QPushButton::clicked, this, [this] {
+        const auto manager =
+            find_steam_rom_manager(path_field_text(paths_.steam_rom_manager), rom_root_path());
+        if (manager.program.isEmpty()) {
+            QMessageBox::information(this, "Steam ROM Manager", manager.problem);
+        } else if (!launch_steam_rom_manager(manager)) {
+            QMessageBox::warning(
+                this, "Steam ROM Manager", QStringLiteral("Could not start %1.").arg(manager.program));
+        } else {
+            // It takes a few seconds to show a window.
+            catalog_status_->setText("Opening Steam ROM Manager…");
+            append_log(host_log_, QStringLiteral("[catalog] opened %1").arg(manager.program));
         }
     });
 

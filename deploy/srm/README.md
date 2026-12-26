@@ -15,6 +15,11 @@ python3 scripts/launch_srm.py --gaming-root /path/to/Gaming
 
 AppImage path: `<Gaming>/tools/srm/Steam-ROM-Manager.AppImage`
 
+Or use **Steam ROM Manager** on the GUI's Catalog tab. It looks in that folder, then for
+a `steam-rom-manager` command, an AppImage in `~/Applications`, `~/AppImages`,
+`~/.local/bin` or `~/Downloads`, and the Flatpak. Set **Steam ROM Manager** on the Paths
+tab to use another one. Unlike the scripts, it does not create a Steam userdata stub.
+
 ## One-time SRM settings
 
 1. **Settings → Environment Variables**

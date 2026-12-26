@@ -39,6 +39,8 @@ struct PathsPanel {
     QPushButton* log_root_browse = nullptr;
     QPushButton* log_root_create = nullptr;
     QLineEdit* native_host_runner = nullptr;
+    QLineEdit* steam_rom_manager = nullptr;
+    QPushButton* steam_rom_manager_browse = nullptr;
 };
 
 /** Create the rows only a host build has. No-op otherwise. */

@@ -735,9 +735,15 @@ SteamArtImportResult import_steam_grid_art(
         if (!target.content_path.empty()) {
             by_path.emplace(path_match_key(target.content_path), &target);
         }
-        by_name[normalize_match_key(target.display_name)].push_back(&target);
-        if (!target.canonical_name.empty()) {
-            by_name[normalize_match_key(target.canonical_name)].push_back(&target);
+        if (!target.rom_path.empty()) {
+            by_path.emplace(path_match_key(target.rom_path), &target);
+        }
+        const auto display_key = normalize_match_key(target.display_name);
+        by_name[display_key].push_back(&target);
+        // Usually the same key, and a game must not count as sharing a name with itself.
+        if (const auto canonical_key = normalize_match_key(target.canonical_name);
+            !canonical_key.empty() && canonical_key != display_key) {
+            by_name[canonical_key].push_back(&target);
         }
     }
 

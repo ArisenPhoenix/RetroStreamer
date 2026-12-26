@@ -14,6 +14,8 @@ struct GameArtImportTarget {
     std::string display_name;
     std::string canonical_name;
     std::filesystem::path content_path;
+    /** The ROM an .m3m content_path names, which is the file a Steam shortcut points at. */
+    std::filesystem::path rom_path;
 };
 
 struct SteamShortcutEntry {

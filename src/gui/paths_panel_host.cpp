@@ -93,6 +93,7 @@ std::vector<GameArtImportTarget> scan_art_import_targets(
         target.canonical_name = game.canonical_name;
         if (const auto hosted = catalog.find_hosted(game.id); hosted.has_value()) {
             target.content_path = hosted->get().content_path;
+            target.rom_path = hosted->get().m3m_rom_path;
         }
         targets.push_back(std::move(target));
     }

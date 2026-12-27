@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <stdexcept>
@@ -64,6 +65,27 @@ void test_stop_request(const std::filesystem::path& save_root) {
     require(!take_active_session_stop_request(save_root, 2), "stop request is taken once");
 }
 
+void test_active_save_row() {
+    const auto row = [](const std::string& name) {
+        SaveGameEntry entry;
+        entry.username = "tester";
+        entry.system_key = "switch";
+        entry.game_key = "switch:" + name;
+        entry.display_name = name;
+        entry.primary_path = std::filesystem::path("saves") / name;
+        return entry;
+    };
+    ActiveSaveSession active;
+    active.username = "tester";
+    active.system_key = "switch";
+    active.display_name = "Town";
+    active.content_path = "Town.xci";
+    require(!best_active_game_key({row("Racer")}, active),
+            "the only save of a system is not taken for the running game");
+    require(best_active_game_key({row("Racer"), row("Town")}, active) == "switch:Town",
+            "the save of the running game is found");
+}
+
 #ifdef __linux__
 void test_host_process() {
     // This binary again, under the name a host_runner would have.
@@ -107,10 +129,15 @@ int main(int argc, char** argv) {
          std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     int result = 0;
     try {
-        std::filesystem::create_directories(root);
+        std::filesystem::create_directories(root / "home");
+#ifdef __linux__
+        ::setenv("HOME", (root / "home").c_str(), 1); // Its own game list, not the user's.
+        ::setenv("XDG_RUNTIME_DIR", (root / "run").c_str(), 1);
+#endif
         test_arguments();
         test_profile_controls(root);
         test_stop_request(root);
+        test_active_save_row();
         require(!default_host_save_root().empty(), "default save root");
         const auto gpus = list_host_gpus();
         require(gpus.gpus.empty() == gpus.auto_id.empty(), "auto names a GPU when there is one");

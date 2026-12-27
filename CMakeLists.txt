@@ -726,6 +726,9 @@ if(ARCHSTREAMER_BUILD_HOST)
         set_tests_properties(process_environment PROPERTIES TIMEOUT 15)
         add_executable(host_admin_test tests/host_admin_test.cpp)
         target_link_libraries(host_admin_test PRIVATE archstreamer_admin)
+        # Away from archstreamer_cadence, which it would otherwise start and leave running.
+        set_target_properties(host_admin_test PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
         add_test(NAME host_admin COMMAND host_admin_test)
         set_tests_properties(host_admin PROPERTIES TIMEOUT 60)
         add_executable(gpu_selection_test tests/gpu_selection_test.cpp)

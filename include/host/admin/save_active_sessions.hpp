@@ -134,8 +134,7 @@ bool save_entry_is_active(
 /**
  * Pick the save-browser row that should show Active for this live session.
  * Prefers meta-resolved identity matches (including PS2 user+game rows); if none,
- * exact path match; if still none, the sole save for that user+system.
- * Legacy PS2 memcard filenames never receive Active.
+ * exact path match. nullopt when the running game has no save in the list.
  */
 std::optional<std::string> best_active_game_key(
     const std::vector<SaveGameEntry>& games,

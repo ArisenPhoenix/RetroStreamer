@@ -632,25 +632,6 @@ std::optional<std::string> best_active_game_key(
             return game->game_key;
         }
     }
-    // Legacy memcard rows (ps2:Mcd*.ps2) must never receive Active.
-    if (to_lower(active.system_key) == "ps2") {
-        for (const auto* game : system_games) {
-            if (is_ps2_meta_game_key(game->game_key)) {
-                // Already tried meta match above; do not invent Active on cards.
-                continue;
-            }
-        }
-        const bool only_meta = !system_games.empty()
-            && std::all_of(system_games.begin(), system_games.end(), [](const SaveGameEntry* g) {
-                   return is_ps2_meta_game_key(g->game_key);
-               });
-        if (!only_meta) {
-            return std::nullopt;
-        }
-    }
-    if (system_games.size() == 1) {
-        return system_games.front()->game_key;
-    }
     return std::nullopt;
 }
 

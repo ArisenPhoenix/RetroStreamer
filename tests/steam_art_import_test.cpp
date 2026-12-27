@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -70,6 +71,23 @@ int main() {
         require(fs::exists(art / "blade" / "boxart.png"), "an .m3m game matches by its ROM");
         require(imported.matched_games == 2 && imported.unmatched_shortcuts.size() == 1,
                 "two games with one name stay unmatched");
+
+        // Longer than the block the comparison reads at a time.
+        options.replace_when_different = true;
+        const auto source = config / "grid" / "49p.png";
+        const auto copy = art / "tale" / "boxart.png";
+        const std::string image(200'000, 'a');
+        write(source, image);
+        write(copy, image);
+        const auto same = import_steam_grid_art(targets, art, options);
+        require(same.files_replaced == 0 && same.files_skipped == 2, "an unchanged image is left alone");
+        write(copy, image.substr(1) + "b");
+        const auto changed = import_steam_grid_art(targets, art, options);
+        require(changed.files_replaced == 1 && changed.files_skipped == 1,
+                "an image of the same size that differs in its last byte is replaced");
+        std::ifstream replaced(copy, std::ios::binary);
+        require(std::string(std::istreambuf_iterator<char>(replaced), {}) == image,
+                "the replaced image is the one from Steam");
         std::cout << "steam art import tests passed\n";
     } catch (const std::exception& error) {
         std::cerr << "FAILED: " << error.what() << '\n';

@@ -1,9 +1,9 @@
 #include "common/steam_art_import.hpp"
 #include "common/platform/paths.hpp"
-#include "common/sha256.hpp"
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
@@ -241,16 +241,6 @@ std::optional<std::filesystem::path> find_grid_image(
     return std::nullopt;
 }
 
-std::optional<std::string> file_digest(const std::filesystem::path& path) {
-    std::ifstream input(path, std::ios::binary);
-    if (!input) {
-        return std::nullopt;
-    }
-    std::ostringstream buffer;
-    buffer << input.rdbuf();
-    return sha256_hex(buffer.str());
-}
-
 bool files_identical(const std::filesystem::path& left, const std::filesystem::path& right) {
     std::error_code error;
     const auto left_size = std::filesystem::file_size(left, error);
@@ -261,9 +251,24 @@ bool files_identical(const std::filesystem::path& left, const std::filesystem::p
     if (error || left_size != right_size) {
         return false;
     }
-    const auto left_digest = file_digest(left);
-    const auto right_digest = file_digest(right);
-    return left_digest.has_value() && right_digest.has_value() && *left_digest == *right_digest;
+
+    std::ifstream left_input(left, std::ios::binary);
+    std::ifstream right_input(right, std::ios::binary);
+    if (!left_input || !right_input) {
+        return false;
+    }
+    std::vector<char> left_block(64 * 1024);
+    std::vector<char> right_block(left_block.size());
+    for (auto remaining = left_size; remaining > 0;) {
+        const auto count = static_cast<std::streamsize>(
+            std::min<std::uintmax_t>(remaining, left_block.size()));
+        if (!left_input.read(left_block.data(), count) || !right_input.read(right_block.data(), count) ||
+            !std::equal(left_block.begin(), left_block.begin() + count, right_block.begin())) {
+            return false;
+        }
+        remaining -= static_cast<std::uintmax_t>(count);
+    }
+    return true;
 }
 
 enum class CopyDecision {

@@ -30,6 +30,9 @@ struct PathsPanel {
     QLineEdit* art_root = nullptr;
     QLineEdit* rom_root = nullptr;
     QLineEdit* meta_root = nullptr;
+    QLineEdit* backup_root = nullptr;
+    QPushButton* backup_root_browse = nullptr;
+    QLabel* backup_root_status = nullptr;
     QLineEdit* save_root = nullptr;
     QPushButton* save_root_browse = nullptr;
     QPushButton* save_root_create = nullptr;

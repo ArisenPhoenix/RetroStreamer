@@ -4,6 +4,7 @@
 #include "gui_logging.hpp"
 #include "gui_util.hpp"
 #include "paths_panel.hpp"
+#include "common/backup_paths.hpp"
 #include "common/dlc_paths.hpp"
 #include "common/steam_art_import.hpp"
 
@@ -70,6 +71,15 @@ QWidget* MainWindow::build_paths_tab() {
     add_optional_row(form, "Art root", paths_.art_root);
     add_optional_row(form, "ROM root", paths_.rom_root);
     add_optional_row(form, "Meta root", paths_.meta_root);
+    if (paths_.backup_root != nullptr) {
+        auto* backup_row = new QWidget(form_box);
+        auto* backup_layout = new QHBoxLayout(backup_row);
+        backup_layout->setContentsMargins(0, 0, 0, 0);
+        backup_layout->addWidget(paths_.backup_root, 1);
+        backup_layout->addWidget(paths_.backup_root_browse);
+        form->addRow("Backups root", backup_row);
+        add_optional_row(form, "", paths_.backup_root_status);
+    }
     if (paths_.save_root != nullptr) {
         auto* save_root_row = new QWidget(form_box);
         auto* save_root_layout = new QHBoxLayout(save_root_row);
@@ -102,6 +112,7 @@ QWidget* MainWindow::build_paths_tab() {
 
     connect_path_fields();
     update_save_root_status();
+    update_backup_root_status();
 
     root->addWidget(form_box);
     root->addWidget(new QLabel(
@@ -137,10 +148,29 @@ void MainWindow::connect_path_fields() {
         connect(paths_.rom_root, &QLineEdit::editingFinished, this, [this] {
             persist_settings_if_idle();
         });
+        connect(paths_.rom_root, &QLineEdit::textChanged, this, [this](const QString&) {
+            update_backup_root_status();
+        });
     }
     if (paths_.meta_root != nullptr) {
         connect(paths_.meta_root, &QLineEdit::editingFinished, this, [this] {
             persist_settings_if_idle();
+        });
+    }
+    if (paths_.backup_root != nullptr) {
+        connect(paths_.backup_root, &QLineEdit::editingFinished, this, [this] {
+            persist_settings_if_idle();
+        });
+        connect(paths_.backup_root, &QLineEdit::textChanged, this, [this](const QString&) {
+            update_backup_root_status();
+        });
+        connect(paths_.backup_root_browse, &QPushButton::clicked, this, [this] {
+            const auto path = QFileDialog::getExistingDirectory(
+                this, "Choose the backups folder", QString::fromStdString(backup_root_path().string()));
+            if (!path.isEmpty()) {
+                paths_.backup_root->setText(path);
+                persist_settings_if_idle();
+            }
         });
     }
     if (paths_.save_root != nullptr) {
@@ -255,6 +285,25 @@ std::filesystem::path MainWindow::dlc_root_path() const {
         return archstreamer::default_dlc_root_for(rom);
     }
     return archstreamer::resolve_dlc_root();
+}
+
+std::filesystem::path MainWindow::backup_root_path() const {
+    if (auto path = path_field_value(paths_.backup_root); !path.empty()) {
+        return path;
+    }
+    return archstreamer::default_backup_root_for(rom_root_path());
+}
+
+void MainWindow::update_backup_root_status() {
+    if (paths_.backup_root == nullptr) {
+        return;
+    }
+    const auto rom_root = rom_root_path();
+    paths_.backup_root->setPlaceholderText(
+        QString::fromStdString(archstreamer::default_backup_root_for(rom_root).string()));
+    const auto problem = archstreamer::backup_root_problem(backup_root_path(), rom_root);
+    paths_.backup_root_status->setText(QString::fromStdString(problem));
+    paths_.backup_root_status->setVisible(!problem.empty());
 }
 
 QString MainWindow::native_host_runner_override() const {
@@ -436,6 +485,10 @@ void MainWindow::load_path_settings(QSettings& settings) {
         paths_.meta_root->setText(
             settings.value(QStringLiteral("host/metaRoot"), defaults.meta_root).toString());
     }
+    if (paths_.backup_root != nullptr) {
+        paths_.backup_root->setText(settings.value(QStringLiteral("host/backupRoot")).toString());
+        update_backup_root_status();
+    }
     if (paths_.save_root != nullptr) {
         const QSignalBlocker blocker(paths_.save_root);
         const auto stored = settings.value(QStringLiteral("host/saveRoot")).toString().trimmed();
@@ -477,6 +530,11 @@ void MainWindow::save_path_settings(QSettings& settings) {
     }
     if (paths_.meta_root != nullptr) {
         settings.setValue(QStringLiteral("host/metaRoot"), path_field_text(paths_.meta_root));
+    }
+    // A folder that cannot be used is not remembered; the last good one stays.
+    if (paths_.backup_root != nullptr
+        && archstreamer::backup_root_problem(backup_root_path(), rom_root_path()).empty()) {
+        settings.setValue(QStringLiteral("host/backupRoot"), path_field_text(paths_.backup_root));
     }
     if (paths_.save_root != nullptr) {
         // Never persist blank: resolve to the path the host would actually use.

@@ -183,6 +183,25 @@ new games when it restarts.
 `match_scanned_game` answers which existing row a scan would attach a file to, so a
 new game cannot silently merge into another one.
 
+## Converting discs to CHD
+
+Catalog tab → **Optimize discs…** replaces PS1 `.cue`, PS2 `.iso` and PSP `.iso` images
+with `.chd` files (`disc_convert.hpp`, needs `chdman`). A `.m3u` has each `.cue` it lists
+converted and is rewritten to match. GameCube and Wii stay out: Dolphin cannot read CHD.
+
+For each game: convert beside the original under a name the scan ignores, `chdman verify`,
+move the originals to `Backups/<path under Games>`, put the `.chd` in their place, and
+scan. The stem does not change, so the game keeps its `game_id`, Meta JSON, art and saves.
+If the scan does not list it under the same id, or another game has gone, everything is
+put back.
+
+- The backups folder (Paths tab, `Backups` beside `Games` by default) must be outside
+  `Games`, because the scan would list what is in it. Nothing deletes backups.
+- CDs use `createcd` and DVDs `createdvd`. A PS2 `.iso` small enough for a CD does not say
+  which it is, so the user is asked. PSP discs use 2048-byte blocks.
+- The host reads the catalog when it starts, so the button is refused while it runs.
+- Steam shortcuts name the old file until Steam ROM Manager is run again.
+
 ## Follow-ups
 
 1. Optional: PS2 `serial` / `ps2_product` aliases from ISO/CHD metadata (sizes already

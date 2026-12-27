@@ -71,6 +71,7 @@ public:
     std::filesystem::path save_root_path() const;
     std::filesystem::path log_root_path() const;
     std::filesystem::path dlc_root_path() const;
+    std::filesystem::path backup_root_path() const;
 
 private:
     QWidget* build_client_tab();
@@ -187,6 +188,7 @@ private:
     QString native_host_runner_override() const;
     std::filesystem::path host_config_path() const;
     void update_save_root_status();
+    void update_backup_root_status();
     void browse_save_root();
     void browse_log_root();
     void create_save_root();

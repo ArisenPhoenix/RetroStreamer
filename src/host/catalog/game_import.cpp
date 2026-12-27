@@ -12,6 +12,7 @@
 #include "host/emulators/standalone_emulator.hpp"
 #include "host/emulators/switch/switch_content_format.hpp"
 #include "host/emulators/switch_save_share.hpp"
+#include "file_undo.hpp"
 #include "import_util.hpp"
 
 #include <nlohmann/json.hpp>
@@ -35,8 +36,6 @@ namespace fs = std::filesystem;
 using namespace import_util;
 namespace {
 
-struct Cancelled {};
-
 // Order shown to the user. gb-gbc is a grouping, not a system a file belongs to.
 constexpr const char* kSystemKeys[] = {
     "gb", "gbc", "gba", "nds", "3ds", "nes", "snes", "n64", "gamecube", "wii",
@@ -50,11 +49,6 @@ std::string default_system_folder(const std::string& system_key) {
 
 bool scan_reads_as(const fs::path& path, const std::string& system_key) {
     return infer_system_key_from_path(path) == system_key;
-}
-
-bool same_file(const fs::path& a, const fs::path& b) {
-    std::error_code ec;
-    return fs::equivalent(a, b, ec) && !ec;
 }
 
 std::string quoted(const std::string& value) {
@@ -94,105 +88,6 @@ fs::path dlc_root_of(const GameImportOptions& options) {
     return options.dlc_root.empty() ? default_dlc_root_for(options.rom_root) : options.dlc_root;
 }
 
-/** Undoes finished steps in reverse unless commit() is reached. */
-class Undo {
-public:
-    ~Undo() {
-        for (auto it = steps_.rbegin(); it != steps_.rend(); ++it) {
-            (*it)();
-        }
-    }
-    void add(std::function<void()> step) { steps_.push_back(std::move(step)); }
-    void commit() { steps_.clear(); }
-
-private:
-    std::vector<std::function<void()>> steps_;
-};
-
-void make_folders(const fs::path& folder, Undo& undo) {
-    if (folder.empty() || path_exists(folder)) {
-        return;
-    }
-    make_folders(folder.parent_path(), undo);
-    if (fs::create_directory(folder)) {
-        undo.add([folder] {
-            std::error_code ec;
-            fs::remove(folder, ec); // Only succeeds while it is empty.
-        });
-    }
-}
-
-void write_text(const fs::path& path, const std::string& text, Undo& undo) {
-    std::optional<std::string> before;
-    if (is_file(path)) {
-        std::ifstream in(path, std::ios::binary);
-        before.emplace(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-    }
-    make_folders(path.parent_path(), undo);
-    undo.add([path, before] {
-        std::error_code ec;
-        if (before) {
-            std::ofstream(path, std::ios::binary | std::ios::trunc) << *before;
-        } else {
-            fs::remove(path, ec);
-        }
-    });
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    out << text;
-    out.close();
-    if (!out) {
-        throw std::runtime_error("Could not write " + path.string());
-    }
-}
-
-void rename_file(const fs::path& from, const fs::path& to, Undo& undo) {
-    fs::rename(from, to);
-    undo.add([from, to] {
-        std::error_code ec;
-        fs::rename(to, from, ec);
-    });
-}
-
-/** Copy under a name the scan ignores, then give it its real one. */
-void copy_in(
-    const fs::path& from,
-    const fs::path& to,
-    Undo& undo,
-    const std::function<void(std::uintmax_t)>& copied) {
-    auto part = to;
-    part += ".archstreamer-part";
-    undo.add([part] {
-        std::error_code ec;
-        fs::remove(part, ec);
-    });
-    std::ifstream in(from, std::ios::binary);
-    std::ofstream out(part, std::ios::binary | std::ios::trunc);
-    if (!in) {
-        throw std::runtime_error("Could not read " + from.string());
-    }
-    std::vector<char> buffer(4 * 1024 * 1024);
-    std::uintmax_t total = 0;
-    while (out && in) {
-        in.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-        const auto count = in.gcount();
-        out.write(buffer.data(), count);
-        total += static_cast<std::uintmax_t>(count);
-        copied(static_cast<std::uintmax_t>(count));
-    }
-    out.close();
-    if (in.bad() || !in.eof()) {
-        throw std::runtime_error("Could not read all of " + from.string());
-    }
-    if (!out || total != fs::file_size(from) || total != size_of(part)) {
-        throw std::runtime_error("Could not write all of " + to.string() + " (is the disk full?)");
-    }
-    fs::rename(part, to);
-    undo.add([to] {
-        std::error_code ec;
-        fs::remove(to, ec);
-    });
-}
-
 /** Bytes that registering this file reports as progress. */
 std::uintmax_t work_for(const GameImportFile& file) {
     if (file.in_place) {
@@ -200,16 +95,6 @@ std::uintmax_t work_for(const GameImportFile& file) {
     }
     const auto unpacking = (file.member.empty() ? 0 : 1) + (file.compressed ? 1 : 0);
     return file.bytes * static_cast<std::uintmax_t>(std::max(unpacking, 1));
-}
-
-std::uintmax_t bytes_in(const fs::path& folder) {
-    std::uintmax_t bytes = 0;
-    std::error_code ec;
-    auto it = fs::recursive_directory_iterator(folder, ec);
-    for (; !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-        bytes += is_file(it->path()) ? size_of(it->path()) : 0;
-    }
-    return bytes;
 }
 
 /**

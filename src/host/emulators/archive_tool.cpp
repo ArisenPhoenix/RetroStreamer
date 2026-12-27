@@ -24,8 +24,8 @@ namespace {
 
 #if !defined(_WIN32)
 
-/** Start with no input and no output, except stdout to @stdout_fd when it is not -1. */
-pid_t start(const std::vector<std::string>& argv, int stdout_fd) {
+/** Start with no input and no output, except to @stdout_fd and @stderr_fd when not -1. */
+pid_t start(const std::vector<std::string>& argv, int stdout_fd, int stderr_fd = -1) {
     std::vector<char*> args;
     for (const auto& arg : argv) {
         args.push_back(const_cast<char*>(arg.c_str()));
@@ -34,7 +34,11 @@ pid_t start(const std::vector<std::string>& argv, int stdout_fd) {
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
     posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
-    posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+    if (stderr_fd >= 0) {
+        posix_spawn_file_actions_adddup2(&actions, stderr_fd, STDERR_FILENO);
+    } else {
+        posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+    }
     if (stdout_fd >= 0) {
         posix_spawn_file_actions_adddup2(&actions, stdout_fd, STDOUT_FILENO);
     } else {
@@ -196,17 +200,56 @@ std::string read_archive_file(
 }
 
 int run_program(const std::vector<std::string>& argv, const ProgramPoll& poll) {
+    return run_program(argv, poll, {});
+}
+
+int run_program(
+    const std::vector<std::string>& argv,
+    const ProgramPoll& poll,
+    const std::function<void(std::string_view)>& on_stderr) {
 #if defined(_WIN32)
-    (void)argv, (void)poll;
+    (void)argv, (void)poll, (void)on_stderr;
     return -1;
 #else
-    const auto pid = start(argv, -1);
+    int ends[2] = {-1, -1};
+    if (on_stderr) {
+        // Only our end is non-blocking; the program keeps an ordinary stderr.
+        if (::pipe2(ends, O_CLOEXEC) != 0) {
+            return -1;
+        }
+        ::fcntl(ends[0], F_SETFL, O_NONBLOCK);
+    }
+    const auto pid = start(argv, -1, ends[1]);
+    if (ends[1] >= 0) {
+        ::close(ends[1]);
+    }
+    struct Closer {
+        int fd;
+        ~Closer() {
+            if (fd >= 0) {
+                ::close(fd);
+            }
+        }
+    } closer{ends[0]};
     if (pid < 0) {
         return -1;
     }
+    const auto drain = [&] {
+        char buffer[4096];
+        for (;;) {
+            const auto count = ends[0] < 0 ? 0 : ::read(ends[0], buffer, sizeof(buffer));
+            if (count > 0) {
+                on_stderr({buffer, static_cast<std::size_t>(count)});
+            } else if (count == 0 || errno != EINTR) {
+                return;
+            }
+        }
+    };
     int status = 0;
     for (;;) {
-        const auto done = ::waitpid(pid, &status, poll ? WNOHANG : 0);
+        const bool waits = poll || on_stderr;
+        const auto done = ::waitpid(pid, &status, waits ? WNOHANG : 0);
+        drain();
         if (done == pid) {
             return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
         }
@@ -219,7 +262,7 @@ int run_program(const std::vector<std::string>& argv, const ProgramPoll& poll) {
             }
             return -1;
         }
-        if (poll) {
+        if (waits) {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
     }

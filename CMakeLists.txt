@@ -548,6 +548,8 @@ if(ARCHSTREAMER_BUILD_HOST)
     add_library(archstreamer_catalog
         src/host/catalog/catalog_ops.cpp
         src/host/catalog/catalog_repair.cpp
+        src/host/catalog/disc_convert.cpp
+        src/host/catalog/file_undo.cpp
         src/host/catalog/game_catalog.cpp
         src/host/catalog/game_catalog_scanner.cpp
         src/host/catalog/game_import.cpp
@@ -738,6 +740,13 @@ if(ARCHSTREAMER_BUILD_HOST)
                 RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
             add_test(NAME game_import COMMAND game_import_test)
             set_tests_properties(game_import PROPERTIES TIMEOUT 30)
+            add_executable(disc_convert_test tests/disc_convert_test.cpp)
+            target_link_libraries(disc_convert_test PRIVATE archstreamer_catalog)
+            # Same reason as save_manager_test.
+            set_target_properties(disc_convert_test PROPERTIES
+                RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
+            add_test(NAME disc_convert COMMAND disc_convert_test)
+            set_tests_properties(disc_convert PROPERTIES TIMEOUT 60)
             add_executable(user_login_test tests/user_login_test.cpp)
             target_link_libraries(user_login_test PRIVATE
                 archstreamer_catalog archstreamer_admin ${ARCHSTREAMER_CADENCE_LINK_TARGET})
@@ -917,6 +926,8 @@ if(Qt6Widgets_FOUND)
         list(APPEND ARCHSTREAMER_GUI_SOURCES
             src/gui/add_games_dialog.cpp
             src/gui/add_games_dialog.hpp
+            src/gui/convert_discs_dialog.cpp
+            src/gui/convert_discs_dialog.hpp
             src/gui/gui_host_runner.cpp
             src/gui/gui_host_runner.hpp
             src/gui/main_window_host.cpp

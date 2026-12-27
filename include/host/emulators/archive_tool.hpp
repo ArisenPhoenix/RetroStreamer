@@ -7,6 +7,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace archstreamer {
@@ -41,6 +42,12 @@ using ProgramPoll = std::function<bool()>;
 
 /** Run a program with its output discarded. Its exit code, or -1 if stopped or not run. */
 int run_program(const std::vector<std::string>& argv, const ProgramPoll& poll = {});
+
+/** The same, passing on what the program writes to stderr as it arrives. */
+int run_program(
+    const std::vector<std::string>& argv,
+    const ProgramPoll& poll,
+    const std::function<void(std::string_view)>& on_stderr);
 
 /** Unpack @entries, or everything when empty, keeping their folders under @dest. */
 bool extract_archive(

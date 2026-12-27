@@ -222,7 +222,7 @@ std::optional<std::string> infer_system_key_from_path(const std::filesystem::pat
     if (path_contains_component(content_path, {"ps2", "playstation2", "playstation 2"}) && extension_in(extension, {"iso", "chd"})) {
         return "ps2";
     }
-    if (path_contains_component(content_path, {"psp"}) && extension_in(extension, {"iso", "cso"})) {
+    if (path_contains_component(content_path, {"psp"}) && extension_in(extension, {"iso", "cso", "chd"})) {
         return "psp";
     }
     if (path_contains_component(content_path, {"gamecube", "gc", "ngc"}) && extension_in(extension, {"iso", "gcm", "gcz", "rvz"})) {

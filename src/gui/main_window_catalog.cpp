@@ -3,6 +3,7 @@
 #ifdef ARCHSTREAMER_HAS_HOST
 #include "add_games_dialog.hpp"
 #include "common/game_identity.hpp"
+#include "convert_discs_dialog.hpp"
 #include "host/catalog/catalog_ops.hpp"
 #include "host/catalog/game_meta_edit_log.hpp"
 #include "host/catalog/game_meta_store.hpp"
@@ -428,6 +429,10 @@ QWidget* MainWindow::build_catalog_tab() {
 
     auto* ops = new QHBoxLayout();
     auto* add_games_btn = new QPushButton("Add games…", page);
+    auto* convert_btn = new QPushButton("Optimize discs…", page);
+    convert_btn->setToolTip(
+        "Convert PS1, PS2 and PSP discs to CHD, which takes less space.\n"
+        "The originals move to the backups folder set on the Paths tab.");
     auto* srm_btn = new QPushButton("Steam ROM Manager", page);
     srm_btn->setToolTip(
         "Open Steam ROM Manager to choose artwork.\n"
@@ -440,6 +445,7 @@ QWidget* MainWindow::build_catalog_tab() {
     auto* view_edit_btn = new QPushButton("View edit…", page);
     auto* rollback_btn = new QPushButton("Rollback edit…", page);
     ops->addWidget(add_games_btn);
+    ops->addWidget(convert_btn);
     ops->addWidget(srm_btn);
     ops->addWidget(edit_btn);
     ops->addWidget(normalize_btn);
@@ -650,6 +656,25 @@ QWidget* MainWindow::build_catalog_tab() {
             if (!host_running()) {
                 load_host_games();
             }
+        }
+    });
+
+    connect(convert_btn, &QPushButton::clicked, this, [this] {
+        if (host_running()) {
+            QMessageBox::information(
+                this, "Optimize discs",
+                "Stop the host first. It would go on launching the files this replaces.");
+            return;
+        }
+        DiscConvertOptions options;
+        options.rom_root = rom_root_path();
+        options.meta_root = meta_root_path();
+        options.backup_root = backup_root_path();
+        ConvertDiscsDialog dialog(options, this);
+        dialog.exec();
+        if (dialog.converted_any()) {
+            refresh_catalog_browser();
+            load_host_games();
         }
     });
 

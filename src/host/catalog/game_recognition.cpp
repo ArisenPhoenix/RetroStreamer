@@ -759,8 +759,12 @@ GameFileFacts read_game_header(std::string_view head, std::string_view extension
         facts.system_key = disc == 1 ? "gamecube" : disc == 2 ? "wii" : "";
     } else if (extension == "chd" && at(0, "MComprHD") && head.size() >= 40
                && number_at(head, 12, 4, true) == 5) {
-        // More than any CD holds, so a DVD. A PS2 game on CD stays the user's call.
-        if (number_at(head, 32, 8, true) > 900'000'000) {
+        // More than any CD holds, so a DVD or a PSP disc. PSP discs hold up to 1.8 GB and are
+        // packed in blocks of 2048. Anything else that fits more than one system stays the
+        // user's call.
+        const auto bytes = number_at(head, 32, 8, true);
+        const auto block = head.size() >= 60 ? number_at(head, 56, 4, true) : 0;
+        if (bytes > 1'900'000'000 || (bytes > 900'000'000 && block != 2048)) {
             facts.system_key = "ps2";
         }
     }

@@ -43,6 +43,15 @@ void create_host_path_rows(PathsPanel& panel, QWidget* parent) {
     panel.meta_root = new QLineEdit(parent);
     panel.meta_root->setPlaceholderText(QStringLiteral("…/ROMS/Meta  (under your Gaming root)"));
 
+    panel.backup_root = new QLineEdit(parent);
+    panel.backup_root->setToolTip(
+        "Where Optimize discs on the Catalog tab puts the originals.\n"
+        "Leave blank for the Backups folder beside Games. It cannot be inside Games.");
+    panel.backup_root_browse = new QPushButton("Browse…", parent);
+    panel.backup_root_status = new QLabel(parent);
+    panel.backup_root_status->setWordWrap(true);
+    panel.backup_root_status->setStyleSheet(QStringLiteral("color: #a33;"));
+
     panel.save_root = new QLineEdit(default_path_roots().save_root, parent);
     panel.save_root->setToolTip(
         "Directory where client usernames store saves, states, and emulator profiles.\n"

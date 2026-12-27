@@ -22,6 +22,22 @@ int main() {
         if (game_matches_filter(single_player_game, multiplayer_filter)) {
             throw std::runtime_error("one-player game passed multiplayer filter");
         }
+        GameList translated;
+        for (const char* language : {"en", "en-ja-fr", "ja", ""}) {
+            translated.games.emplace_back().language = language;
+        }
+        if (languages_for_games(translated) != std::vector<std::string>{"en", "fr", "ja"}) {
+            throw std::runtime_error("languages are not listed one by one");
+        }
+        const auto games_in = [&](const char* language) {
+            GameFilter filter;
+            filter.language = language;
+            return filter_games(translated, filter).games.size();
+        };
+        if (games_in("en") != 2 || games_in("JA") != 2 || games_in("fr") != 1 || games_in("de") != 0
+            || games_in("en-ja") != 1 || games_in("") != 4) {
+            throw std::runtime_error("a game is not found by each of its languages");
+        }
         SessionPlan invalid_plan;
         invalid_plan.game.session_mode = GameSessionMode::Multiplayer;
         bool invalid_rejected = false;

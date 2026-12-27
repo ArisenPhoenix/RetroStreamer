@@ -30,6 +30,21 @@ std::string acronym_for_filter_text(std::string_view value) {
     return result;
 }
 
+/** The catalog writes all languages of a game as one text, e.g. "en-ja-fr". */
+std::vector<std::string> split_languages(std::string_view value) {
+    std::vector<std::string> languages;
+    std::string current;
+    for (const char character : normalize_filter_text(value) + "-") {
+        if (std::isalnum(static_cast<unsigned char>(character))) {
+            current.push_back(character);
+        } else if (!current.empty()) {
+            languages.push_back(std::move(current));
+            current.clear();
+        }
+    }
+    return languages;
+}
+
 bool game_matches_filter(const GameInfo& game, const GameFilter& filter) {
     if (filter.mode == GameFilterMode::SinglePlayer && !game.supports_singleplayer) {
         return false;
@@ -52,10 +67,11 @@ bool game_matches_filter(const GameInfo& game, const GameFilter& filter) {
         }
     }
     if (filter.language.has_value() && !filter.language->empty()) {
-        const auto wanted = normalize_filter_text(*filter.language);
-        const auto language = normalize_filter_text(game.language);
-        if (language != wanted) {
-            return false;
+        const auto languages = split_languages(game.language);
+        for (const auto& wanted : split_languages(*filter.language)) {
+            if (std::find(languages.begin(), languages.end(), wanted) == languages.end()) {
+                return false;
+            }
         }
     }
 
@@ -65,11 +81,10 @@ bool game_matches_filter(const GameInfo& game, const GameFilter& filter) {
 std::vector<std::string> languages_for_games(const GameList& source) {
     std::vector<std::string> languages;
     for (const auto& game : source.games) {
-        if (game.language.empty()) {
-            continue;
-        }
-        if (std::find(languages.begin(), languages.end(), game.language) == languages.end()) {
-            languages.push_back(game.language);
+        for (auto& language : split_languages(game.language)) {
+            if (std::find(languages.begin(), languages.end(), language) == languages.end()) {
+                languages.push_back(std::move(language));
+            }
         }
     }
     std::sort(languages.begin(), languages.end());

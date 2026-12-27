@@ -92,6 +92,7 @@ const SaveStore* find_save_store(std::string_view kind);
 
 const SaveStore& switch_saves();
 const SaveStore& gamecube_saves();
+const SaveStore& wii_saves();
 const SaveStore& file_saves();
 
 } // namespace archstreamer::saves

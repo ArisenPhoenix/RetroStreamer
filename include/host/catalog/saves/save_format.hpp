@@ -44,7 +44,6 @@ struct SaveFormat {
 };
 
 extern const SaveFormat kPs2Saves;
-extern const SaveFormat kWiiSaves;
 
 // Shared by the formats.
 

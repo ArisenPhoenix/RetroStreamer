@@ -84,8 +84,7 @@ void SaveStore::rename(
 
 const std::vector<const SaveStore*>& save_stores() {
     static const FormatStore ps2{kPs2Saves};
-    static const FormatStore wii{kWiiSaves};
-    static const std::vector<const SaveStore*> stores{&switch_saves(), &ps2, &gamecube_saves(), &wii, &file_saves()};
+    static const std::vector<const SaveStore*> stores{&switch_saves(), &ps2, &gamecube_saves(), &wii_saves(), &file_saves()};
     return stores;
 }
 

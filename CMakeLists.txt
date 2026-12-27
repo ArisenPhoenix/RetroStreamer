@@ -575,6 +575,7 @@ if(ARCHSTREAMER_BUILD_HOST)
         src/host/catalog/saves/switch_live_saves.cpp
         src/host/catalog/saves/switch_saves.cpp
         src/host/catalog/saves/switch_title_lookup.cpp
+        src/host/catalog/saves/wii_saves.cpp
         src/host/catalog/user_credentials.cpp
     )
     target_link_libraries(archstreamer_catalog

@@ -380,6 +380,25 @@ void test_dolphin_folders(const fs::path& root) {
     require_listed(listed(root, "dora"), {"dora gamecube:gci:GBBE = GameCube / Boats / 64 / "},
                    "the older copy does not come back as the save");
     require(fs::exists(now / "GC" / "SRAM.raw"), "console settings stay");
+    delete_save_game(root, "dora", "gamecube:gci:GBBE");
+
+    const auto titles = fs::path("Wii") / "title";
+    const auto racket = titles / "00010000" / "52434345";
+    write(now / racket / "data" / "save.bin", "progress");
+    write(before / racket / "data" / "save.bin", "old");
+    write(before / titles / "00010000" / "52424245" / "data" / "save.bin", "older");
+    write(now / titles / "00000001" / "00000002" / "data" / "system", "x");
+    const std::string left = "dora wii:title:00010000/52424245 = Wii / RBBE / 5 / ";
+    require_listed(listed(root, "dora"),
+                   {left, "dora wii:title:00010000/52434345 = Wii / RCCE / 8 / wii-racket"},
+                   "Wii saves in both folders");
+    for (const char* key : {"wii:title:", "wii:title:00010000", "wii:title:00010000/", "wii:title:../../../GC",
+                            "wii:title:00010000/52434345/data"}) {
+        require_refused([&] { delete_save_game(root, "dora", key); }, key);
+    }
+    delete_save_game(root, "dora", "wii:title:00010000/52434345");
+    require_listed(listed(root, "dora"), {left}, "the older Wii copy does not come back either");
+    require(fs::exists(now / titles / "00000001"), "Wii system data stays");
 }
 
 /** States have two endings, and names can differ in capitals only. */

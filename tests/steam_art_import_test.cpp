@@ -88,6 +88,54 @@ int main() {
         std::ifstream replaced(copy, std::ios::binary);
         require(std::string(std::istreambuf_iterator<char>(replaced), {}) == image,
                 "the replaced image is the one from Steam");
+        // Three games on one cartridge; the second also has a shortcut of its own.
+        const auto pack = config.parent_path() / "pack" / "config";
+        const auto cartridge = (games / "Pack.xci").string();
+        write(pack / "shortcuts.vdf",
+              nul + "shortcuts" + nul + shortcut('1', "Pack", cartridge)
+                  + shortcut('2', "Two", (games / "Two.m3m").string()) + "\x08\x08");
+        write(pack / "grid" / "49p.png", "pack");
+        write(pack / "grid" / "49_logo.png", "pack logo");
+        write(pack / "grid" / "50p.png", "two");
+        const std::vector<GameArtImportTarget> on_cartridge{
+            {"one", "One", "one", games / "One.m3m", cartridge},
+            {"two", "Two", "two", games / "Two.m3m", cartridge},
+            {"three", "Three", "three", games / "Three.m3m", cartridge},
+        };
+        options.steam_config_dir = pack;
+        const auto boxart = [&](const char* game) {
+            std::ifstream in(art / game / "boxart.png", std::ios::binary);
+            return std::string(std::istreambuf_iterator<char>(in), {});
+        };
+        write(art / "two" / "boxart.png", "pack"); // From before it had a shortcut.
+        const auto shared = import_steam_grid_art(on_cartridge, art, options);
+        require(boxart("one") == "pack" && boxart("three") == "pack",
+                "the cartridge's art stands in for every game on it");
+        require(boxart("two") == "two", "a game's own art comes first");
+        require(!fs::exists(art / "two" / "logo.png"), "and is not mixed with the cartridge's");
+        require(shared.matched_games == 2 && shared.unmatched_shortcuts.empty(), "both shortcuts are used");
+        const auto again = import_steam_grid_art(on_cartridge, art, options);
+        require(again.files_copied == 0 && again.files_replaced == 0, "a second refresh changes nothing");
+
+        // One game, with a shortcut to its .m3m and one to its ROM, in either order.
+        for (const bool rom_first : {true, false}) {
+            const auto both = root / (rom_first ? "rom-first" : "rom-last") / "config";
+            const auto by_rom = shortcut('1', "v-solo", (games / "Solo.xci").string());
+            const auto by_map = shortcut('2', "Solo", (games / "Solo.m3m").string());
+            write(both / "shortcuts.vdf",
+                  nul + "shortcuts" + nul + (rom_first ? by_rom + by_map : by_map + by_rom) + "\x08\x08");
+            write(both / "grid" / "49p.png", "from the ROM");
+            write(both / "grid" / "49_logo.png", "logo");
+            write(both / "grid" / "50p.png", "from the .m3m");
+            options.steam_config_dir = both;
+            const std::vector<GameArtImportTarget> solo{
+                {"solo", "Solo", "solo", games / "Solo.m3m", games / "Solo.xci"}};
+            import_steam_grid_art(solo, art, options);
+            require(boxart("solo") == "from the .m3m", "the .m3m's shortcut wins");
+            require(fs::exists(art / "solo" / "logo.png"), "the ROM's fills the gaps");
+            require(import_steam_grid_art(solo, art, options).files_replaced == 0,
+                    "two shortcuts do not take turns");
+        }
         std::cout << "steam art import tests passed\n";
     } catch (const std::exception& error) {
         std::cerr << "FAILED: " << error.what() << '\n';

@@ -10,6 +10,7 @@
 #include <string_view>
 #include <system_error>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace archstreamer {
@@ -733,6 +734,8 @@ SteamArtImportResult import_steam_grid_art(
 
     const auto grid_dir = config_dir / "grid";
     std::unordered_map<std::string, const GameArtImportTarget*> by_path;
+    // The ROMs that .m3m games name. A cartridge with several games is one ROM for all.
+    std::unordered_map<std::string, std::vector<const GameArtImportTarget*>> by_rom;
     std::unordered_map<std::string, std::vector<const GameArtImportTarget*>> by_name;
     by_path.reserve(targets.size());
     by_name.reserve(targets.size());
@@ -741,7 +744,7 @@ SteamArtImportResult import_steam_grid_art(
             by_path.emplace(path_match_key(target.content_path), &target);
         }
         if (!target.rom_path.empty()) {
-            by_path.emplace(path_match_key(target.rom_path), &target);
+            by_rom[path_match_key(target.rom_path)].push_back(&target);
         }
         const auto display_key = normalize_match_key(target.display_name);
         by_name[display_key].push_back(&target);
@@ -752,11 +755,45 @@ SteamArtImportResult import_steam_grid_art(
         }
     }
 
+    std::unordered_map<const GameArtImportTarget*, std::unordered_set<std::string_view>> own_art;
+    /** Copy what Steam has for the shortcut, except the files in `keep`. Returns what it had. */
+    const auto copy_art = [&](std::uint32_t appid,
+                              const GameArtImportTarget& target,
+                              const std::unordered_set<std::string_view>& keep) {
+        const struct Mapping {
+            std::string_view suffix;
+            const char* filename;
+        } mappings[] = {
+            {"p", "boxart.png"},
+            {"", "grid.png"},
+            {"_hero", "hero.png"},
+            {"_logo", "logo.png"},
+            {"_icon", "icon.png"},
+        };
+        std::unordered_set<std::string_view> found;
+        for (const auto& mapping : mappings) {
+            if (keep.contains(mapping.filename)) {
+                continue;
+            }
+            if (const auto source = find_grid_image(grid_dir, appid, mapping.suffix)) {
+                found.insert(mapping.filename);
+                copy_asset(*source, assets_root / target.asset_key / mapping.filename, options, result);
+            }
+        }
+        return found;
+    };
+
+    std::vector<std::pair<std::uint32_t, const std::vector<const GameArtImportTarget*>*>> from_rom;
     for (const auto& shortcut : shortcuts) {
         const GameArtImportTarget* matched = nullptr;
         if (!shortcut.content_path.empty()) {
-            if (const auto it = by_path.find(path_match_key(shortcut.content_path)); it != by_path.end()) {
+            const auto key = path_match_key(shortcut.content_path);
+            if (const auto it = by_path.find(key); it != by_path.end()) {
                 matched = it->second;
+            } else if (const auto rom = by_rom.find(key); rom != by_rom.end()) {
+                ++result.matched_games;
+                from_rom.emplace_back(shortcut.appid, &rom->second);
+                continue;
             }
         }
         if (matched == nullptr) {
@@ -772,24 +809,18 @@ SteamArtImportResult import_steam_grid_art(
         }
 
         ++result.matched_games;
-        const auto destination_dir = assets_root / matched->asset_key;
-        const struct Mapping {
-            std::string_view suffix;
-            const char* filename;
-        } mappings[] = {
-            {"p", "boxart.png"},
-            {"", "grid.png"},
-            {"_hero", "hero.png"},
-            {"_logo", "logo.png"},
-            {"_icon", "icon.png"},
-        };
+        own_art[matched].merge(copy_art(shortcut.appid, *matched, {}));
+    }
 
-        for (const auto& mapping : mappings) {
-            const auto source = find_grid_image(grid_dir, shortcut.appid, mapping.suffix);
-            if (!source.has_value()) {
-                continue;
+    // A shortcut to the .m3m itself comes first, whatever the order in Steam, or two that
+    // differ would replace each other on every refresh. The ROM's art fills the gaps, but
+    // that of a whole cartridge is not mixed with a game's own.
+    for (const auto& [appid, games] : from_rom) {
+        for (const auto* game : *games) {
+            const auto& own = own_art[game];
+            if (own.empty() || games->size() == 1) {
+                (void)copy_art(appid, *game, own);
             }
-            copy_asset(*source, destination_dir / mapping.filename, options, result);
         }
     }
 

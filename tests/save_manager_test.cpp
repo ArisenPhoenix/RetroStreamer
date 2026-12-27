@@ -358,6 +358,30 @@ void test_sav_from_elsewhere(const fs::path& root) {
     }
 }
 
+/** Dolphin changed its folder: what is in the new one counts, the old one fills the gaps. */
+void test_dolphin_folders(const fs::path& root) {
+    const auto user = root / "dora";
+    const auto card = fs::path("GC") / "USA" / "Card A";
+    const auto now = user / "saves" / "User";
+    const auto before = user / kDolphin;
+    write(now / card / "01-GAAE-Space.gci", gci("GAAE", "Space") + "progress");
+    write(before / card / "01-GAAE-Space.gci", gci("GAAE", "Space"));
+    write(before / card / "01-GBBE-Boats.gci", gci("GBBE", "Boats"));
+    write(now / "GC" / "SRAM.raw", "not a save");
+    require_listed(listed(root, "dora"),
+                   {"dora gamecube:gci:GAAE = GameCube / Space / 72 / gc-space",
+                    "dora gamecube:gci:GBBE = GameCube / Boats / 64 / "},
+                   "GameCube saves in both folders");
+    for (const auto& game : list_save_games(root, "dora", "gamecube")) {
+        require(game.primary_path.string().rfind((game.game_key == "gamecube:gci:GAAE" ? now : before).string(), 0) == 0,
+                "the path is that of the save in use");
+    }
+    delete_save_game(root, "dora", "gamecube:gci:GAAE");
+    require_listed(listed(root, "dora"), {"dora gamecube:gci:GBBE = GameCube / Boats / 64 / "},
+                   "the older copy does not come back as the save");
+    require(fs::exists(now / "GC" / "SRAM.raw"), "console settings stay");
+}
+
 /** States have two endings, and names can differ in capitals only. */
 void test_renaming_files(const fs::path& root) {
     const saves::SaveUser user{"anna", root};
@@ -420,6 +444,7 @@ int main() {
         test_renaming_a_game(root / "rename");
         test_sav_from_elsewhere(root / "sav");
         test_renaming_files(root / "files");
+        test_dolphin_folders(root / "dolphin");
         std::cout << "save manager tests passed\n";
     } catch (const std::exception& error) {
         std::cerr << "FAILED: " << error.what() << '\n';

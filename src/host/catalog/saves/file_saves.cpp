@@ -248,19 +248,10 @@ void append_file_entries(
         if (ec) {
             continue;
         }
-        // Dolphin GC/Wii trees are handled by dedicated appenders (skip SRAM.raw etc.).
-        {
-            bool under_dolphin = false;
-            for (const auto& part : rel) {
-                const auto name = to_lower(part.string());
-                if (name == "dolphin-emu" || name == "dolphin") {
-                    under_dolphin = true;
-                    break;
-                }
-            }
-            if (under_dolphin) {
-                continue;
-            }
+        // Dolphin's folders have stores of their own; SRAM.raw in them is no save.
+        const auto top = to_lower(rel.begin()->string());
+        if (top == "user" || top == "dolphin-emu" || top == "dolphin") {
+            continue;
         }
         const auto group_key = to_lower(rel.parent_path().string()) + "|" + to_lower(rel.stem().string());
         auto labels = resolve_file_labels(rel, hints, meta);

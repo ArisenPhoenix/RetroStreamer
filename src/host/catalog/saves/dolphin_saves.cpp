@@ -1,9 +1,10 @@
+#include "host/catalog/saves/dolphin_saves.hpp"
+
 #include "host/catalog/saves/save_format.hpp"
 
 #include "host/catalog/game_meta_store.hpp"
 
 #include <cctype>
-#include <fstream>
 #include <optional>
 #include <stdexcept>
 #include <system_error>
@@ -26,6 +27,12 @@ std::string compact_stem_key(std::string_view value) {
         }
     }
     return out;
+}
+
+} // namespace
+
+std::vector<std::filesystem::path> dolphin_user_folders(const std::filesystem::path& user_dir) {
+    return {user_dir / "saves" / "User", user_dir / "saves" / "dolphin-emu" / "User"};
 }
 
 std::optional<std::pair<std::string, std::string>> resolve_dolphin_title(
@@ -78,154 +85,7 @@ std::optional<std::pair<std::string, std::string>> resolve_dolphin_title(
     return std::nullopt;
 }
 
-bool read_gci_identity(
-    const std::filesystem::path& path,
-    std::string& game_code,
-    std::string& internal_name) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) {
-        return false;
-    }
-    char header[0x40]{};
-    in.read(header, sizeof(header));
-    if (in.gcount() < 6) {
-        return false;
-    }
-    game_code.assign(header, 4);
-    for (char ch : game_code) {
-        if (!std::isalnum(static_cast<unsigned char>(ch))) {
-            return false;
-        }
-    }
-    internal_name.assign(header + 0x08, 32);
-    const auto nul = internal_name.find('\0');
-    if (nul != std::string::npos) {
-        internal_name.resize(nul);
-    }
-    while (!internal_name.empty()
-           && (internal_name.back() == ' ' || internal_name.back() == '\0')) {
-        internal_name.pop_back();
-    }
-    return !game_code.empty();
-}
-
-/** Parse Dolphin export name "01-GXXE-PokemonXD.gci" → comment after game code. */
-std::string gci_filename_comment(const std::filesystem::path& path) {
-    const auto stem = path.stem().string();
-    // NN-GAME-Comment
-    const auto first = stem.find('-');
-    if (first == std::string::npos) {
-        return {};
-    }
-    const auto second = stem.find('-', first + 1);
-    if (second == std::string::npos || second + 1 >= stem.size()) {
-        return {};
-    }
-    return stem.substr(second + 1);
-}
-
-void append_dolphin_gamecube_entries(
-    std::vector<SaveGameEntry>& out,
-    const std::string& username,
-    const std::filesystem::path& user_dir,
-    const SaveNameHints& hints,
-    GameMetaStore* meta) {
-    const auto gc_root = user_dir / "saves" / "dolphin-emu" / "User" / "GC";
-    std::error_code ec;
-    if (!std::filesystem::is_directory(gc_root, ec)) {
-        return;
-    }
-
-    struct Group {
-        std::filesystem::path primary;
-        std::uint64_t bytes = 0;
-        std::string game_code;
-        std::string label;
-        std::string catalog_game_id;
-        std::string display;
-    };
-    std::unordered_map<std::string, Group> by_code;
-
-    for (const auto& entry : std::filesystem::recursive_directory_iterator(
-             gc_root, std::filesystem::directory_options::skip_permission_denied, ec)) {
-        if (!entry.is_regular_file(ec)) {
-            continue;
-        }
-        if (to_lower(entry.path().extension().string()) != ".gci") {
-            continue;
-        }
-        std::string game_code;
-        std::string internal_name;
-        if (!read_gci_identity(entry.path(), game_code, internal_name)) {
-            continue;
-        }
-        const auto code_key = to_lower(game_code);
-        auto& group = by_code[code_key];
-        group.bytes += directory_bytes(entry.path());
-        if (group.primary.empty()) {
-            group.primary = entry.path();
-            group.game_code = game_code;
-            group.label = internal_name;
-            if (group.label.empty()) {
-                group.label = gci_filename_comment(entry.path());
-            }
-            if (group.label.empty()) {
-                group.label = game_code;
-            }
-            if (auto hit = resolve_dolphin_title(
-                    "gamecube", game_code, group.label, hints, meta)) {
-                group.display = hit->second;
-                if (meta != nullptr && meta->ready()) {
-                    if (auto row = meta->resolve(hit->second, "gamecube")) {
-                        group.catalog_game_id = row->game_id;
-                    } else if (auto row = meta->resolve(game_code, "gamecube")) {
-                        group.catalog_game_id = row->game_id;
-                    }
-                }
-            } else {
-                group.display = group.label;
-            }
-            if (group.catalog_game_id.empty() && meta != nullptr && meta->ready()) {
-                if (auto row = meta->resolve(game_code, "gamecube")) {
-                    group.catalog_game_id = row->game_id;
-                    if (!row->display_name.empty()) {
-                        group.display = row->display_name;
-                    }
-                }
-            }
-            if (!group.catalog_game_id.empty() && meta != nullptr && meta->ready()) {
-                // Remember disc game code so later resolves hit without stem heuristics.
-                (void)meta->upsert_alias(
-                    game_meta_alias::kSerial,
-                    to_lower(game_code),
-                    "gamecube",
-                    group.catalog_game_id);
-            }
-        }
-    }
-
-    std::unordered_set<std::string> seen_catalog;
-    for (auto& [_, group] : by_code) {
-        if (group.bytes == 0 || group.game_code.empty()) {
-            continue;
-        }
-        SaveGameEntry entry{
-            username,
-            "gamecube",
-            save_system_label("gamecube"),
-            "gamecube:gci:" + group.game_code,
-            group.display.empty() ? group.game_code : group.display,
-            group.primary,
-            group.bytes,
-        };
-        entry.catalog_game_id = group.catalog_game_id;
-        if (!entry.catalog_game_id.empty()) {
-            seen_catalog.insert(entry.catalog_game_id);
-        }
-        out.push_back(std::move(entry));
-    }
-    append_meta_system_entries(out, username, "gamecube", meta, seen_catalog);
-}
+namespace {
 
 std::optional<std::string> wii_title_low_to_game_code(std::string_view low_hex) {
     if (low_hex.size() != 8) {
@@ -334,47 +194,6 @@ void append_dolphin_wii_entries(
     append_meta_system_entries(out, username, "wii", meta, seen_catalog);
 }
 
-void delete_gamecube_game(
-    const std::string& username,
-    const std::filesystem::path& user_dir,
-    const std::string& rest) {
-    if (rest.rfind("id:", 0) == 0) {
-        forget_played_game(username, rest.substr(3));
-        return;
-    }
-    if (rest.rfind("gci:", 0) == 0) {
-        const auto game_code = rest.substr(4);
-        const auto gc_root = user_dir / "saves" / "dolphin-emu" / "User" / "GC";
-        std::error_code ec;
-        if (!std::filesystem::is_directory(gc_root, ec)) {
-            return;
-        }
-        std::vector<std::filesystem::path> doomed;
-        for (const auto& entry : std::filesystem::recursive_directory_iterator(
-                 gc_root, std::filesystem::directory_options::skip_permission_denied, ec)) {
-            if (!entry.is_regular_file(ec)) {
-                continue;
-            }
-            if (to_lower(entry.path().extension().string()) != ".gci") {
-                continue;
-            }
-            std::string code;
-            std::string internal;
-            if (!read_gci_identity(entry.path(), code, internal)) {
-                continue;
-            }
-            if (to_lower(code) == to_lower(game_code)) {
-                doomed.push_back(entry.path());
-            }
-        }
-        for (const auto& path : doomed) {
-            remove_path_best_effort(path);
-        }
-        return;
-    }
-    throw std::runtime_error("invalid gamecube game key");
-}
-
 void delete_wii_game(
     const std::string& username,
     const std::filesystem::path& user_dir,
@@ -392,14 +211,8 @@ void delete_wii_game(
     throw std::runtime_error("invalid wii game key");
 }
 
-// Physical Dolphin files are removed per-game; wiping the whole User/GC or User/Wii
-// tree would drop the console settings too. Only the played-games records are left.
-void clear_gamecube_saves(
-    const std::string& username,
-    const std::filesystem::path&) {
-    forget_played_system(username, "gamecube");
-}
-
+// The files are removed per game; wiping the whole Wii tree would drop the console
+// settings too. Only the played-games records are left.
 void clear_wii_saves(
     const std::string& username,
     const std::filesystem::path&) {
@@ -407,13 +220,6 @@ void clear_wii_saves(
 }
 
 } // namespace
-
-const SaveFormat kGameCubeSaves{
-    "gamecube",
-    append_dolphin_gamecube_entries,
-    delete_gamecube_game,
-    clear_gamecube_saves,
-};
 
 const SaveFormat kWiiSaves{
     "wii",

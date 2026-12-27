@@ -1227,7 +1227,10 @@ void MainWindow::saves_remove_system() {
     if (const auto* item = saves_tree_->currentItem()) {
         username = item->data(0, kUserRoleUsername).toString();
         system_key = item->data(0, kUserRoleSystemKey).toString();
-        system_label = item->text(1);
+        // Column 0 is the name; a game's system is the row above it.
+        const bool is_game =
+            item->data(0, kUserRoleNodeKind).toInt() == static_cast<int>(SavesNodeKind::Game);
+        system_label = (is_game && item->parent() != nullptr ? item->parent() : item)->text(0);
     }
     if (username.isEmpty()) {
         username = saves_user_->currentData().toString();
@@ -1292,14 +1295,23 @@ void MainWindow::saves_remove_game() {
         QMessageBox::information(this, "Remove Game", "Select a saved game row first.");
         return;
     }
-    if (!confirm_saves_destructive(
-            "Remove Game",
-            QStringLiteral("Delete “%1” for “%2”?").arg(label, username))) {
+    const bool stays_on_card = is_ps2_meta_game_key(game_key.toStdString());
+    const auto question = stays_on_card
+        ? QStringLiteral(
+              "Take “%1” off the list for “%2”?\n\n"
+              "Its save stays on their memory card, which all their PS2 games share. "
+              "The game is listed again once they play it.")
+        : QStringLiteral("Delete “%1” for “%2”?");
+    if (!confirm_saves_destructive("Remove Game", question.arg(label, username))) {
         return;
     }
     try {
         delete_save_game(save_root_path(), username.toStdString(), game_key.toStdString());
-        saves_status_->setText(QStringLiteral("Deleted “%1” for %2.").arg(label, username));
+        saves_status_->setText(
+            (stays_on_card
+                 ? QStringLiteral("Took “%1” off the list for %2; its save is still on the memory card.")
+                 : QStringLiteral("Deleted “%1” for %2."))
+                .arg(label, username));
         append_log(
             host_log_,
             QStringLiteral("[users] deleted %1 for %2").arg(game_key, username));

@@ -2,6 +2,12 @@ cmake_minimum_required(VERSION 3.20)
 
 project(ArchStreamer LANGUAGES C CXX)
 
+# Without a build type the compiler does not optimize at all.
+# CMakePresets.json has a runtime and a debug build.
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
 include(FetchContent)
 include(GNUInstallDirs)
 

@@ -3,6 +3,7 @@ __pycache__
 .cache
 
 build/
+build-debug/
 _dependencies/
 deploy/lan-sim/*.log
 build-flatpak/

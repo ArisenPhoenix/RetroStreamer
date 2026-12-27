@@ -1,0 +1,50 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": { "major": 3, "minor": 21, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "linux-base",
+      "hidden": true,
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
+      "cacheVariables": {
+        "ARCHSTREAMER_BUILD_HOST": "ON",
+        "ARCHSTREAMER_REQUIRE_GUI": "ON",
+        "ARCHSTREAMER_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "runtime",
+      "displayName": "Runtime",
+      "description": "Optimized, for everyday use. The app launcher and the updater use this folder.",
+      "inherits": "linux-base",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "debug",
+      "displayName": "Debug",
+      "description": "Not optimized, with debug symbols, for development.",
+      "inherits": "linux-base",
+      "binaryDir": "${sourceDir}/build-debug",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "runtime", "configurePreset": "runtime", "jobs": 20 },
+    { "name": "debug", "configurePreset": "debug", "jobs": 20 }
+  ],
+  "testPresets": [
+    {
+      "name": "runtime",
+      "configurePreset": "runtime",
+      "output": { "outputOnFailure": true },
+      "execution": { "jobs": 8 }
+    },
+    {
+      "name": "debug",
+      "configurePreset": "debug",
+      "output": { "outputOnFailure": true },
+      "execution": { "jobs": 8 }
+    }
+  ]
+}

@@ -16,8 +16,27 @@ clients while routing remote controls back to the host.
 - [src](src/README.md): C++ implementation files.
 - [third_party](third_party/README.md): vendored or embedded third-party code.
 
-Generated directories such as `build/`, `_dependencies/`, `.cache/`, and
+Generated directories such as `build/`, `build-debug/`, `_dependencies/`, `.cache/`, and
 `.flatpak-builder/` are not source layout roots.
+
+## Building on Linux
+
+[CMakePresets.json](CMakePresets.json) has two builds, each in its own directory:
+
+| Preset | Directory | For |
+|---|---|---|
+| `runtime` | `build/` | Everyday use: optimized. The app launcher and the updater use this one. |
+| `debug` | `build-debug/` | Development: not optimized, with debug symbols. |
+
+```bash
+cmake --preset runtime
+cmake --build --preset runtime
+ctest --preset runtime
+```
+
+Use `debug` in place of `runtime` for the other one. Configure one at a time:
+they share `_dependencies/`. After that they can build side by side.
+Both use the same settings, saves and game library.
 
 ## Architecture
 

@@ -2,7 +2,7 @@
 
 #include "common/dlc_paths.hpp"
 #include "host/emulators/archive_tool.hpp"
-#include "host/emulators/switch_save_share.hpp"
+#include "host/emulators/switch/switch_title_id.hpp"
 
 #include <nlohmann/json.hpp>
 

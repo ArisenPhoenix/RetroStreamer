@@ -1,7 +1,7 @@
 #include "host/catalog/save_manager.hpp"
 
 #include "host/catalog/game_meta_store.hpp"
-#include "host/catalog/saves/save_format.hpp"
+#include "host/catalog/saves/save_store.hpp"
 
 #include <algorithm>
 #include <optional>
@@ -12,33 +12,15 @@
 namespace archstreamer {
 namespace {
 
-/** Every place saves can be. */
-const saves::SaveFormat* const kFormats[] = {
-    &saves::kSwitchSaves,
-    &saves::kPs2Saves,
-    &saves::kGameCubeSaves,
-    &saves::kWiiSaves,
-    &saves::kFileSaves,
-};
-
-const saves::SaveFormat* find_format(std::string_view kind) {
-    for (const auto* format : kFormats) {
-        if (format->kind == kind) {
-            return format;
-        }
-    }
-    return nullptr;
-}
-
 std::vector<SaveGameEntry> list_user_games(
     const std::filesystem::path& save_root,
     const std::string& username,
     const SaveNameHints& hints,
     GameMetaStore* meta) {
-    const auto user_dir = save_root / username;
+    const saves::SaveUser user{username, save_root / username};
     std::vector<SaveGameEntry> out;
-    for (const auto* format : kFormats) {
-        format->list(out, username, user_dir, hints, meta);
+    for (const auto* store : saves::save_stores()) {
+        store->list(out, user, hints, meta);
     }
     std::sort(out.begin(), out.end(), [](const SaveGameEntry& a, const SaveGameEntry& b) {
         if (a.system_label != b.system_label) {
@@ -93,10 +75,8 @@ std::vector<SaveGameEntry> list_save_games(
     std::string_view username,
     std::string_view system_filter,
     const SaveNameHints& hints) {
-    for (const auto* format : kFormats) {
-        if (format->learn_titles != nullptr) {
-            format->learn_titles(save_root);
-        }
+    for (const auto* store : saves::save_stores()) {
+        store->learn_titles(save_root);
     }
     const auto merged_hints = merge_save_name_hints(hints);
     std::optional<GameMetaStore> meta_store;
@@ -165,9 +145,8 @@ std::size_t delete_save_system(
         delete_save_game(save_root, username, game.game_key);
     }
 
-    if (const auto* format = find_format(system_key);
-        format != nullptr && format->clear_system != nullptr) {
-        format->clear_system(username, save_root / username);
+    if (const auto* store = saves::find_save_store(system_key)) {
+        store->clear_system({username, save_root / username});
     }
     return games.size();
 }
@@ -180,7 +159,6 @@ void delete_save_game(
         throw std::runtime_error("invalid username");
     }
     const auto key = std::string(game_key);
-    const auto user_dir = save_root / username;
     const auto colon = key.find(':');
     if (colon == std::string::npos) {
         throw std::runtime_error("invalid game key");
@@ -191,11 +169,11 @@ void delete_save_game(
         throw std::runtime_error("invalid game key");
     }
 
-    const auto* format = find_format(kind);
-    if (format == nullptr) {
+    const auto* store = saves::find_save_store(kind);
+    if (store == nullptr) {
         throw std::runtime_error("unknown game key kind");
     }
-    format->delete_game(username, user_dir, rest);
+    store->remove({username, save_root / username}, rest);
 }
 
 bool user_has_mismatched_save_for_game(

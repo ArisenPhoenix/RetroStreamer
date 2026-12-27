@@ -3,6 +3,7 @@
 #include "common/dlc_paths.hpp"
 #include "common/game_identity.hpp"
 #include "common/sha256.hpp"
+#include "host/catalog/saves/save_store.hpp"
 #include "host/catalog/game_catalog_scanner.hpp"
 #include "host/catalog/game_meta_edit_log.hpp"
 #include "host/catalog/save_manager.hpp"
@@ -111,10 +112,9 @@ void rename_content_stem_across_saves(
         const auto user_dir = user_entry.path();
         rename_stem_files_in_dir(user_dir / "saves", old_stem, new_stem, effects);
         rename_stem_files_in_dir(user_dir / "states", old_stem, new_stem, effects);
-        (void)rename_path_best_effort(
-            user_dir / "switch" / "saves" / std::string(old_stem),
-            user_dir / "switch" / "saves" / std::string(new_stem),
-            effects);
+        for (const auto* store : saves::save_stores()) {
+            store->rename({username, user_dir}, std::string(old_stem), std::string(new_stem), effects);
+        }
         // Legacy per-user addon trees (pre–global DLC).
         (void)rename_path_best_effort(
             user_dir / "switch" / "addons" / std::string(old_stem),

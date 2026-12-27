@@ -5,7 +5,7 @@
 #include "host/catalog/game_catalog_scanner.hpp"
 #include "host/catalog/game_meta_store.hpp"
 #include "host/emulators/archive_tool.hpp"
-#include "host/emulators/switch_save_share.hpp"
+#include "host/emulators/switch/switch_title_id.hpp"
 #include "import_util.hpp"
 
 #include <algorithm>

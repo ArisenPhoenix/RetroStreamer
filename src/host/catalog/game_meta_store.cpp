@@ -5,7 +5,7 @@
 #include "common/serialization.hpp"
 #include "common/sha256.hpp"
 #include "host/catalog/game_catalog_scanner.hpp"
-#include "host/emulators/switch_save_share.hpp"
+#include "host/emulators/switch/switch_title_id.hpp"
 
 #include <nlohmann/json.hpp>
 #include <sqlite3.h>

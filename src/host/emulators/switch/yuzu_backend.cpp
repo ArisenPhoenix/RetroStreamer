@@ -35,7 +35,6 @@ SwitchBackendPrepResult YuzuBackend::prepare(
     result.yuzu_profile = std::move(yuzu_user);
     launch_config.standalone_args_before_content = {"-f", "-g"};
 
-    finish_prep_save_sync(ctx, result);
     return result;
 }
 

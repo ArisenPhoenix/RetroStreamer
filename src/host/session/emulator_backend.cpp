@@ -75,9 +75,9 @@ public:
             video.switch_scale,
             video.devices.resolved_gpu,
             options.slot_index);
-        backends.switch_launch_content_stem = switch_content.content_stem;
-        backends.switch_launch_title_id = switch_content.title_id;
-        backends.switch_launch_uses_m3m_map = switch_content.uses_m3m_map;
+        backends.switch_launch = {switch_content.content_stem, switch_content.title_id};
+        saves::switch_saves().before_launch(
+            {user.save_profile.username, user.save_profile.user_directory}, backends.switch_launch);
         backends.switch_ryujinx_data_root = switch_prep.ryujinx_profile.has_value()
             ? switch_prep.ryujinx_profile->data_root
             : std::filesystem::path{};

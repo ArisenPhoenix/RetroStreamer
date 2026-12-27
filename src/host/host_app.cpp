@@ -452,15 +452,7 @@ int HostApp::run_direct_session(
             }
         }
     }
-    if (backends.switch_backend) {
-        sync_and_log_post_exit_switch_saves(
-            assets.save_profile,
-            std::nullopt,
-            backends.switch_backend.get(),
-            backends.switch_launch_content_stem,
-            backends.switch_launch_title_id,
-            backends.switch_launch_uses_m3m_map);
-    }
+    finish_session_saves(backends, assets.save_profile);
     if (backends.melonds_backend) {
         (void)backends.melonds_backend->post_exit_sync(assets.save_profile);
     }

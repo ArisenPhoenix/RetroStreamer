@@ -32,19 +32,6 @@ void apply_capture_and_launch_environment(
     const std::optional<GpuTarget>& resolved_gpu,
     const EmulatorLaunchEnvRequest& env_request);
 
-/**
- * Sync Switch shared saves after emulator exit and log when any titles moved.
- * When backend is set, uses backend->post_exit_sync; otherwise syncs directly.
- * When slot_index is set, uses the lobby slot-prefixed log line.
- */
-void sync_and_log_post_exit_switch_saves(
-    const SaveProfile& profile,
-    std::optional<int> slot_index = std::nullopt,
-    const SwitchBackend* backend = nullptr,
-    std::string_view content_stem = {},
-    std::string_view title_id = {},
-    bool uses_m3m_map = false);
-
 /** Replace an existing RetroArch -c path, or append -c <path> if missing. */
 void rewrite_retroarch_config_arg(
     RetroArchLaunchConfig& launch_config,

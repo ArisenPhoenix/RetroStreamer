@@ -1,5 +1,6 @@
 #pragma once
 
+#include "host/catalog/saves/save_store.hpp"
 #include "host/emulators/nds/melonds_backend.hpp"
 #include "host/emulators/retroarch_config_writer.hpp"
 #include "host/emulators/switch/switch_backend.hpp"
@@ -18,13 +19,15 @@ namespace archstreamer {
 struct SessionBackendState {
     std::unique_ptr<SwitchBackend> switch_backend;
     std::unique_ptr<MelonDsBackend> melonds_backend;
-    std::string switch_launch_content_stem;
-    std::string switch_launch_title_id;
-    bool switch_launch_uses_m3m_map = false;
+    /** What was handed to the save store at launch; empty stem for other systems. */
+    saves::SaveLaunch switch_launch;
     /** Ryujinx <xdg-config>/Ryujinx for this launch; empty for Yuzu / non-Switch. */
     std::filesystem::path switch_ryujinx_data_root;
     std::string system_key;
 };
+
+/** Bring the session's saves back once the emulator has stopped. */
+void finish_session_saves(const SessionBackendState& backends, const SaveProfile& save_profile);
 
 /** Touchscreen of the running system, or null. New touch systems are added here. */
 std::shared_ptr<VirtualTouchscreen> make_session_touchscreen(const SessionBackendState& backends);

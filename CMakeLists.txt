@@ -513,12 +513,11 @@ if(ARCHSTREAMER_BUILD_HOST)
         src/host/emulators/switch/switch_fs.cpp
         src/host/emulators/switch/switch_runtime.cpp
         src/host/emulators/switch/switch_system_defaults.cpp
+        src/host/emulators/switch/switch_title_id.cpp
         src/host/emulators/switch/yuzu_backend.cpp
         src/host/emulators/switch/yuzu_controls.cpp
         src/host/emulators/switch/yuzu_launch_env.cpp
         src/host/emulators/switch/yuzu_user_profile.cpp
-        src/host/emulators/switch_console_save.cpp
-        src/host/emulators/switch_save_share.cpp
     )
     if(WIN32)
         target_sources(archstreamer_emulators PRIVATE
@@ -570,7 +569,11 @@ if(ARCHSTREAMER_BUILD_HOST)
         src/host/catalog/saves/file_saves.cpp
         src/host/catalog/saves/ps2_saves.cpp
         src/host/catalog/saves/save_format.cpp
+        src/host/catalog/saves/save_store.cpp
+        src/host/catalog/saves/save_tree.cpp
+        src/host/catalog/saves/switch_live_saves.cpp
         src/host/catalog/saves/switch_saves.cpp
+        src/host/catalog/saves/switch_title_lookup.cpp
         src/host/catalog/user_credentials.cpp
     )
     target_link_libraries(archstreamer_catalog
@@ -716,10 +719,10 @@ if(ARCHSTREAMER_BUILD_HOST)
         target_link_libraries(switch_launch_guard_test PRIVATE archstreamer_emulators)
         add_test(NAME switch_launch_guard COMMAND switch_launch_guard_test)
         set_tests_properties(switch_launch_guard PROPERTIES TIMEOUT 30)
-        add_executable(switch_console_save_test tests/switch_console_save_test.cpp)
-        target_link_libraries(switch_console_save_test PRIVATE archstreamer_emulators)
-        add_test(NAME switch_console_save COMMAND switch_console_save_test)
-        set_tests_properties(switch_console_save PROPERTIES TIMEOUT 30)
+        add_executable(switch_saves_test tests/switch_saves_test.cpp)
+        target_link_libraries(switch_saves_test PRIVATE archstreamer_catalog)
+        add_test(NAME switch_saves COMMAND switch_saves_test)
+        set_tests_properties(switch_saves PROPERTIES TIMEOUT 30)
         add_executable(process_environment_test tests/process_environment_test.cpp)
         target_link_libraries(process_environment_test PRIVATE archstreamer_contracts)
         add_test(NAME process_environment COMMAND process_environment_test)

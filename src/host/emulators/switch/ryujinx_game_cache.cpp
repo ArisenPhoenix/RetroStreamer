@@ -2,7 +2,7 @@
 
 #include "common/platform/paths.hpp"
 #include "host/emulators/switch/default_switch_paths.hpp"
-#include "host/emulators/switch_save_share.hpp"
+#include "host/emulators/switch/switch_title_id.hpp"
 
 #include <cstdint>
 #include <iostream>

@@ -53,7 +53,6 @@ struct SwitchBackendPrepResult {
     bool force_opengl = false;
     bool force_vulkan = false;
     int yuzu_vulkan_device = -1;
-    std::size_t synced_title_count = 0;
     bool ryujinx_docked_mode = true;
     std::optional<RyujinxUserProfile> ryujinx_profile;
     std::optional<YuzuUserProfile> yuzu_profile;
@@ -63,7 +62,7 @@ struct SwitchBackendPrepResult {
 
 /**
  * Virtual Switch emulator backend (Ryujinx / Yuzu). Owns prepare, env-profile
- * assignment, soft-keyboard capability, and post-exit save sync.
+ * assignment and soft-keyboard capability. Saves are saves::SwitchSaves' business.
  */
 class SwitchBackend {
 public:
@@ -74,7 +73,7 @@ public:
     /**
      * Prepare profiles/controls/args for launch. Assumes launch_config.core_path
      * is already set by resolve_switch_runtime. Sets standalone_args_before_content
-     * and quiet_stdio; runs pre-launch save sync.
+     * and quiet_stdio.
      */
     virtual SwitchBackendPrepResult prepare(
         RetroArchLaunchConfig& launch_config,
@@ -88,25 +87,14 @@ public:
     /** Backend-optional pad OSK; Ryujinx returns true. */
     virtual bool enable_soft_keyboard() const { return false; }
 
-    /**
-     * Pull in-session Switch saves into the catalog stem leaf after exit.
-     * Uses content_stem/title_id from the last prepare when available.
-     */
-    virtual std::vector<std::string> post_exit_sync(
-        const SaveProfile& profile,
-        std::string_view content_stem = {},
-        std::string_view title_id = {},
-        bool uses_m3m_map = false) const;
+    /** Share what the session added to the title's shader and code caches. */
+    void after_exit(const SaveProfile& profile, std::string_view title_id) const;
 
 protected:
     /** Shared pad discovery, graphics-API forcing, and quiet_stdio. */
     void apply_common_prep(
         RetroArchLaunchConfig& launch_config,
         SwitchBackendPrepContext& ctx,
-        SwitchBackendPrepResult& result) const;
-
-    void finish_prep_save_sync(
-        const SwitchBackendPrepContext& ctx,
         SwitchBackendPrepResult& result) const;
 };
 

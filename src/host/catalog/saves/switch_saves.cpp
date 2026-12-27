@@ -1,10 +1,11 @@
-#include "host/catalog/saves/save_format.hpp"
+#include "host/catalog/saves/switch_saves.hpp"
 
 #include "common/game_identity.hpp"
 #include "host/catalog/game_catalog_scanner.hpp"
 #include "host/catalog/game_meta_store.hpp"
 #include "host/catalog/save_users.hpp"
-#include "host/emulators/switch_save_share.hpp"
+#include "host/catalog/saves/save_format.hpp"
+#include "host/emulators/switch/switch_title_id.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -18,18 +19,6 @@
 namespace archstreamer::saves {
 
 namespace {
-
-bool looks_like_title_id(std::string_view value) {
-    if (value.size() != 16) {
-        return false;
-    }
-    for (char ch : value) {
-        if (!std::isxdigit(static_cast<unsigned char>(ch))) {
-            return false;
-        }
-    }
-    return value.rfind("0100", 0) == 0;
-}
 
 std::optional<std::uint64_t> read_le_u64(const std::filesystem::path& path, std::size_t offset) {
     std::ifstream in(path, std::ios::binary);
@@ -102,7 +91,7 @@ void harvest_ryujinx_title_aliases(const std::filesystem::path& save_root) {
                     continue;
                 }
                 const auto leaf = entry.path().filename().string();
-                if (!looks_like_title_id(leaf)) {
+                if (!looks_like_switch_title_id(leaf)) {
                     continue;
                 }
                 const auto tid = normalize_switch_title_id(leaf);
@@ -121,13 +110,14 @@ void harvest_ryujinx_title_aliases(const std::filesystem::path& save_root) {
     }
 }
 
-void append_switch_entries(
+} // namespace
+
+void SwitchSaves::list(
     std::vector<SaveGameEntry>& out,
-    const std::string& username,
-    const std::filesystem::path& user_dir,
+    const SaveUser& user,
     const SaveNameHints& hints,
-    GameMetaStore* meta) {
-    const auto switch_root = user_dir / "switch" / "saves";
+    GameMetaStore* meta) const {
+    const auto switch_root = switch_entries_directory(user);
     std::error_code ec;
     if (!std::filesystem::is_directory(switch_root, ec)) {
         return;
@@ -141,35 +131,15 @@ void append_switch_entries(
             continue;
         }
         const auto leaf = entry.path().filename().string();
-        if (leaf.empty() || leaf == "." || leaf == "..") {
+        if (leaf.front() == '.') {
             continue;
         }
-        // Count only payload files (ignore .title_id / claim markers).
-        std::uint64_t bytes = 0;
-        for (const auto& file : std::filesystem::directory_iterator(entry.path(), ec)) {
-            if (!file.is_regular_file(ec)) {
-                continue;
-            }
-            const auto name = file.path().filename().string();
-            if (!name.empty() && name.front() == '.') {
-                continue;
-            }
-            bytes += std::filesystem::file_size(file.path(), ec);
-        }
-        // What the game files under the console, see switch_console_save.hpp.
-        const auto console = entry.path() / "console";
-        if (std::filesystem::is_directory(console, ec)) {
-            for (const auto& file : std::filesystem::recursive_directory_iterator(console, ec)) {
-                if (file.is_regular_file(ec)) {
-                    bytes += std::filesystem::file_size(file.path(), ec);
-                }
-            }
-        }
+        const auto bytes = switch_entry_bytes(entry.path());
         if (bytes == 0) {
             continue;
         }
         std::string display = leaf;
-        if (looks_like_title_id(leaf)) {
+        if (looks_like_switch_title_id(leaf)) {
             const auto tid = normalize_switch_title_id(leaf);
             std::string title;
             if (const auto it = hints.by_stem.find(tid); it != hints.by_stem.end()) {
@@ -202,7 +172,7 @@ void append_switch_entries(
             }
         }
         out.push_back(SaveGameEntry{
-            username,
+            user.name,
             "switch",
             save_system_label("switch"),
             "switch:" + leaf,
@@ -213,11 +183,13 @@ void append_switch_entries(
     }
 }
 
+namespace {
+
 void delete_switch_game_mirrors(
     const std::filesystem::path& user_dir,
     std::string_view title_or_leaf) {
     const auto leaf = std::string(title_or_leaf);
-    const auto tid = looks_like_title_id(leaf) ? normalize_switch_title_id(leaf) : std::string{};
+    const auto tid = looks_like_switch_title_id(leaf) ? normalize_switch_title_id(leaf) : std::string{};
 
     // Catalog addon tree for stem-keyed saves.
     if (!tid.empty()) {
@@ -282,37 +254,56 @@ void delete_switch_game_mirrors(
     }
 }
 
-void delete_switch_game(
-    const std::string&,
-    const std::filesystem::path& user_dir,
-    const std::string& rest) {
-    remove_path_best_effort(user_dir / "switch" / "saves" / rest);
-    delete_switch_game_mirrors(user_dir, rest);
-}
-
-void clear_switch_saves(
-    const std::string&,
-    const std::filesystem::path& user_dir) {
-    remove_path_best_effort(user_dir / "switch" / "saves");
-    remove_path_best_effort(
-        user_dir / "ryujinx" / "xdg-config" / "Ryujinx" / "bis" / "user" / "save");
-    remove_path_best_effort(
-        user_dir / "ryujinx" / "xdg-config" / "Ryujinx" / "bis" / "user" / "saveMeta");
-    // Recreate empty save dirs so the next prepare/sync path stays healthy.
-    std::error_code ec;
-    std::filesystem::create_directories(user_dir / "switch" / "saves", ec);
-    std::filesystem::create_directories(
-        user_dir / "ryujinx" / "xdg-config" / "Ryujinx" / "bis" / "user" / "save", ec);
-}
-
 } // namespace
 
-const SaveFormat kSwitchSaves{
-    "switch",
-    append_switch_entries,
-    delete_switch_game,
-    clear_switch_saves,
-    harvest_ryujinx_title_aliases,
-};
+std::filesystem::path switch_entries_directory(const SaveUser& user) {
+    return user.directory / "switch" / "saves";
+}
+
+std::filesystem::path switch_entry_directory(const SaveUser& user, std::string_view stem) {
+    return switch_entries_directory(user) / std::string(stem);
+}
+
+std::vector<std::filesystem::path> SwitchSaves::find(const SaveUser& user, const std::string& stem) const {
+    return {switch_entry_directory(user, stem)};
+}
+
+void SwitchSaves::remove(const SaveUser& user, const std::string& key) const {
+    forget_live_switch_save(user, key);
+    SaveStore::remove(user, key);
+    delete_switch_game_mirrors(user.directory, key);
+}
+
+void SwitchSaves::rename(
+    const SaveUser& user,
+    const std::string& old_stem,
+    const std::string& new_stem,
+    std::vector<std::string>& effects) const {
+    SaveStore::rename(user, old_stem, new_stem, effects);
+    std::error_code ec;
+    if (!std::filesystem::exists(switch_entry_directory(user, old_stem), ec)) {
+        rename_live_switch_save(user, old_stem, new_stem);
+    }
+}
+
+void SwitchSaves::clear_system(const SaveUser& user) const {
+    const auto bis = user.directory / "ryujinx" / "xdg-config" / "Ryujinx" / "bis" / "user";
+    remove_path_best_effort(switch_entries_directory(user));
+    remove_path_best_effort(bis / "save");
+    remove_path_best_effort(bis / "saveMeta");
+    // The next launch expects these.
+    std::error_code ec;
+    std::filesystem::create_directories(switch_entries_directory(user), ec);
+    std::filesystem::create_directories(bis / "save", ec);
+}
+
+void SwitchSaves::learn_titles(const std::filesystem::path& save_root) const {
+    harvest_ryujinx_title_aliases(save_root);
+}
+
+const SaveStore& switch_saves() {
+    static const SwitchSaves store;
+    return store;
+}
 
 } // namespace archstreamer::saves

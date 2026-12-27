@@ -7,6 +7,15 @@
 
 namespace archstreamer {
 
+void finish_session_saves(const SessionBackendState& backends, const SaveProfile& save_profile) {
+    if (backends.switch_backend == nullptr || backends.switch_launch.stem.empty()) {
+        return;
+    }
+    saves::switch_saves().after_exit(
+        {save_profile.username, save_profile.user_directory}, backends.switch_launch);
+    backends.switch_backend->after_exit(save_profile, backends.switch_launch.title_id);
+}
+
 std::shared_ptr<VirtualTouchscreen> make_session_touchscreen(const SessionBackendState& backends) {
     return backends.melonds_backend != nullptr ? backends.melonds_backend->make_touchscreen() : nullptr;
 }

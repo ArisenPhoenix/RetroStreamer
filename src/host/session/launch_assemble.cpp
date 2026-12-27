@@ -3,7 +3,6 @@
 #include "host/hardware/launch_environment.hpp"
 #include "host/emulators/retroarch_config_writer.hpp"
 #include "host/emulators/switch/switch_backend.hpp"
-#include "host/emulators/switch_save_share.hpp"
 #include "host/video/capture_platform.hpp"
 
 #include <iostream>
@@ -31,31 +30,6 @@ void apply_capture_and_launch_environment(
             launch_config.command_prefix, present, resolved_gpu);
     }
     apply_launch_env_to_config(launch_config, env_request);
-}
-
-void sync_and_log_post_exit_switch_saves(
-    const SaveProfile& profile,
-    std::optional<int> slot_index,
-    const SwitchBackend* backend,
-    std::string_view content_stem,
-    std::string_view title_id,
-    bool uses_m3m_map) {
-    const auto synced = backend != nullptr
-        ? backend->post_exit_sync(profile, content_stem, title_id, uses_m3m_map)
-        : (!content_stem.empty()
-            ? std::vector<std::string>{sync_catalog_switch_save_after_exit(
-                  profile, content_stem, title_id, uses_m3m_map)}
-            : sync_switch_shared_saves_for_profile(profile));
-    if (synced.empty() || (synced.size() == 1 && synced.front().empty())) {
-        return;
-    }
-    if (slot_index.has_value()) {
-        std::cout
-            << "session slot " << *slot_index << ": post-exit Switch save sync ("
-            << synced.size() << " leaf(s))\n";
-    } else {
-        std::cout << "Post-exit Switch save sync: " << synced.size() << " leaf(s)\n";
-    }
 }
 
 void rewrite_retroarch_config_arg(

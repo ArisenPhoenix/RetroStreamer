@@ -11,7 +11,7 @@
 #include "host/emulators/nds/melonds_backend.hpp"
 #include "host/emulators/standalone_emulator.hpp"
 #include "host/emulators/switch/switch_content_format.hpp"
-#include "host/emulators/switch_save_share.hpp"
+#include "host/emulators/switch/switch_title_id.hpp"
 #include "file_undo.hpp"
 #include "import_util.hpp"
 

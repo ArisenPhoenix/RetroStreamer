@@ -3,8 +3,9 @@
 #include "host/input/pad_plan.hpp"
 #include "host/emulators/standalone_emulator.hpp"
 #include "host/emulators/switch/ldn_net_isolation.hpp"
+#include "host/emulators/switch/ryujinx_game_cache.hpp"
 #include "host/emulators/switch/switch_content_format.hpp"
-#include "host/emulators/switch_save_share.hpp"
+#include "host/emulators/switch/switch_title_id.hpp"
 
 #include <stdexcept>
 
@@ -66,7 +67,9 @@ SwitchBackendPrepResult RyujinxBackend::prepare(
             {"-i", normalize_switch_title_id(ctx.title_id)});
     }
 
-    finish_prep_save_sync(ctx, result);
+    if (!ctx.title_id.empty()) {
+        seed_ryujinx_game_cache_from_shared(result.ryujinx_profile->data_root, ctx.title_id);
+    }
     return result;
 }
 

@@ -255,17 +255,7 @@ void ActiveSessionSlot::cleanup(
     // teardown ordering stays predictable.
     stop_session_runtime(session_runtime_, /*reset=*/true);
 
-    // Pull Ryujinx/Yuzu Switch saves into the shared canonical tree after exit.
-    // (Launch already synced; in-session Ryujinx writes stay in bis until now.)
-    if (backends.switch_backend) {
-        sync_and_log_post_exit_switch_saves(
-            save_profile_,
-            slot,
-            backends.switch_backend.get(),
-            backends.switch_launch_content_stem,
-            backends.switch_launch_title_id,
-            backends.switch_launch_uses_m3m_map);
-    }
+    finish_session_saves(backends, save_profile_);
     if (backends.melonds_backend) {
         (void)backends.melonds_backend->post_exit_sync(save_profile_);
     }

@@ -16,10 +16,7 @@ class GameMetaStore;
 /** Internals of the save browser. Callers use host/catalog/save_manager.hpp. */
 namespace archstreamer::saves {
 
-/**
- * One way saves are stored on disk. To support another, add a file that defines
- * one of these and list it in save_manager.cpp.
- */
+/** The older form of a SaveStore, for the ways that have not moved to one yet. */
 struct SaveFormat {
     /** What its game keys start with, before the colon. */
     std::string_view kind;
@@ -46,7 +43,6 @@ struct SaveFormat {
     void (*learn_titles)(const std::filesystem::path& save_root) = nullptr;
 };
 
-extern const SaveFormat kSwitchSaves;
 extern const SaveFormat kPs2Saves;
 extern const SaveFormat kGameCubeSaves;
 extern const SaveFormat kWiiSaves;

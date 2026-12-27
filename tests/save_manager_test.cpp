@@ -80,6 +80,8 @@ void make_saves(const fs::path& user) {
     write(user / "switch" / "saves" / "kart racer" / "main.bin", std::string(10, 'a'));
     write(user / "switch" / "saves" / "kart racer" / ".title_id", "not counted");
     write(user / "switch" / "saves" / kTitleId / "main.bin", std::string(20, 'a'));
+    write(user / "switch" / "saves" / "town" / "console" / "main.dat", std::string(5, 'a'));
+    write(user / "switch" / "saves" / "town" / "console" / "Resident0" / "mail.dat", std::string(2, 'a'));
     fs::create_directories(user / "switch" / "saves" / "empty");
     write(user / "switch" / "addons" / "kart racer" / "dlc", "x");
     write(user / kYuzuSave / "0" / "hash" / "0100ABCD12340000" / "main.bin", "x");
@@ -148,6 +150,7 @@ const std::vector<std::string> kAnna{
     "anna ps2:id:ps2-racer = PlayStation 2 / Racer Two / 0 / ps2-racer",
     "anna switch:0100abcd12340000 = Nintendo Switch / Legacy Switch [0100abcd12340000] / 20 / ",
     "anna switch:kart racer = Nintendo Switch / Kart Racer / 10 / ",
+    "anna switch:town = Nintendo Switch / town / 7 / ",
     "anna wii:title:00010000/52434345 = Wii / RCCE / 40 / wii-racket",
 };
 
@@ -244,7 +247,7 @@ void test_deleting_one_system(const fs::path& root) {
     };
     keeps("gamecube", 2);
     require(fs::exists(user / kDolphin / "GC" / "SRAM.raw"), "console settings stay");
-    keeps("switch", 2);
+    keeps("switch", 3);
     require(fs::is_empty(user / "switch" / "saves") && fs::is_empty(user / kBis / "save")
                 && !fs::exists(user / kBis / "saveMeta"),
             "Switch folders are emptied and kept");

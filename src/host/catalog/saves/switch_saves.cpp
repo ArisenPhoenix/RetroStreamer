@@ -156,6 +156,15 @@ void append_switch_entries(
             }
             bytes += std::filesystem::file_size(file.path(), ec);
         }
+        // What the game files under the console, see switch_console_save.hpp.
+        const auto console = entry.path() / "console";
+        if (std::filesystem::is_directory(console, ec)) {
+            for (const auto& file : std::filesystem::recursive_directory_iterator(console, ec)) {
+                if (file.is_regular_file(ec)) {
+                    bytes += std::filesystem::file_size(file.path(), ec);
+                }
+            }
+        }
         if (bytes == 0) {
             continue;
         }

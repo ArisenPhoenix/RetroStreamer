@@ -2,6 +2,7 @@
 
 #include "common/dlc_paths.hpp"
 #include "common/m3m_playlist.hpp"
+#include "host/emulators/switch_console_save.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -1118,6 +1119,7 @@ std::string sync_catalog_switch_save_for_launch(
         if (replaced > 0) {
             write_launch_stamp(canon, content_stem, tid);
         }
+        sync_switch_console_save_for_launch(profile, content_stem, tid);
     } else if (!uses_m3m_map) {
         std::cout
             << "switch save share: launch \"" << content_stem
@@ -1147,6 +1149,7 @@ std::string sync_catalog_switch_save_after_exit(
             profile.user_directory / "ryujinx" / "xdg-config" / "Ryujinx" / "bis" / "user" / "save";
         // Session just ran against this stem's BIS image — pull progress back into the stem only.
         (void)mirror_ryujinx_to_canon_path(ryujinx_bis, canon, tid);
+        sync_switch_console_save_after_exit(profile, content_stem, tid);
         write_title_id_sidecar(canon, tid);
         link_yuzu_to_canon(profile, tid, canon, /*absorb_existing_into_target=*/false);
     }

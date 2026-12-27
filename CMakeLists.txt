@@ -517,6 +517,7 @@ if(ARCHSTREAMER_BUILD_HOST)
         src/host/emulators/switch/yuzu_controls.cpp
         src/host/emulators/switch/yuzu_launch_env.cpp
         src/host/emulators/switch/yuzu_user_profile.cpp
+        src/host/emulators/switch_console_save.cpp
         src/host/emulators/switch_save_share.cpp
     )
     if(WIN32)
@@ -715,6 +716,10 @@ if(ARCHSTREAMER_BUILD_HOST)
         target_link_libraries(switch_launch_guard_test PRIVATE archstreamer_emulators)
         add_test(NAME switch_launch_guard COMMAND switch_launch_guard_test)
         set_tests_properties(switch_launch_guard PROPERTIES TIMEOUT 30)
+        add_executable(switch_console_save_test tests/switch_console_save_test.cpp)
+        target_link_libraries(switch_console_save_test PRIVATE archstreamer_emulators)
+        add_test(NAME switch_console_save COMMAND switch_console_save_test)
+        set_tests_properties(switch_console_save PROPERTIES TIMEOUT 30)
         add_executable(process_environment_test tests/process_environment_test.cpp)
         target_link_libraries(process_environment_test PRIVATE archstreamer_contracts)
         add_test(NAME process_environment COMMAND process_environment_test)

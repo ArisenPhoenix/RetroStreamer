@@ -46,8 +46,6 @@ struct SaveFormat {
 extern const SaveFormat kPs2Saves;
 extern const SaveFormat kGameCubeSaves;
 extern const SaveFormat kWiiSaves;
-/** RetroArch and melonDS: save files named after the game, grouped by emulator folder. */
-extern const SaveFormat kFileSaves;
 
 // Shared by the formats.
 

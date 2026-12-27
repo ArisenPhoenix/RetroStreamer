@@ -156,6 +156,11 @@ public:
                 "standalone launch missing backend for system=" + game.content.system_key);
         }
 
+        // RetroArch names a save after the content file.
+        saves::file_saves().before_launch(
+            {user.save_profile.username, user.save_profile.user_directory},
+            {game.launch_config.content_path.stem().string(), {}, game.content.system_key});
+
         const auto override_params = build_session_retroarch_override(
             context,
             SessionRetroArchOverrideOptions{

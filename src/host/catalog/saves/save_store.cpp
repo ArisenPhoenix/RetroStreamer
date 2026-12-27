@@ -23,7 +23,7 @@ public:
         format_.list(out, user.name, user.directory, hints, meta);
     }
 
-    /** Not known yet; catalog_ops.cpp still renames these itself. */
+    /** Not known yet, so a renamed game leaves these saves as they are. */
     std::vector<std::filesystem::path> find(const SaveUser&, const std::string&) const override {
         return {};
     }
@@ -86,8 +86,7 @@ const std::vector<const SaveStore*>& save_stores() {
     static const FormatStore ps2{kPs2Saves};
     static const FormatStore gamecube{kGameCubeSaves};
     static const FormatStore wii{kWiiSaves};
-    static const FormatStore files{kFileSaves};
-    static const std::vector<const SaveStore*> stores{&switch_saves(), &ps2, &gamecube, &wii, &files};
+    static const std::vector<const SaveStore*> stores{&switch_saves(), &ps2, &gamecube, &wii, &file_saves()};
     return stores;
 }
 

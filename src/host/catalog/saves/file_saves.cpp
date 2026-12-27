@@ -1,9 +1,14 @@
 #include "host/catalog/saves/save_format.hpp"
+#include "host/catalog/saves/save_store.hpp"
 
 #include "common/game_identity.hpp"
 #include "host/catalog/game_catalog_scanner.hpp"
 #include "host/catalog/game_meta_store.hpp"
 
+#include <algorithm>
+#include <fstream>
+#include <iostream>
+#include <iterator>
 #include <optional>
 #include <system_error>
 #include <unordered_map>
@@ -288,7 +293,6 @@ void append_file_entries(
 }
 
 void delete_file_game(
-    const std::string&,
     const std::filesystem::path& user_dir,
     const std::string& relative_key) {
     const auto saves = user_dir / "saves";
@@ -326,8 +330,113 @@ void delete_file_game(
     }
 }
 
+/** What the emulator reads and writes for this game: saves flat, and RetroArch's states. */
+std::vector<std::filesystem::path> files_of_stem(
+    const std::filesystem::path& user_dir,
+    const std::string& stem) {
+    const auto wanted = to_lower(stem);
+    std::vector<std::filesystem::path> found;
+    std::error_code ec;
+    for (const char* folder : {"saves", "states"}) {
+        for (const auto& entry : std::filesystem::directory_iterator(user_dir / folder, ec)) {
+            if (!entry.is_regular_file(ec)) {
+                continue;
+            }
+            const auto name = to_lower(entry.path().filename().string());
+            // ".state.auto" and ".state.png" have two endings.
+            if (to_lower(entry.path().stem().string()) == wanted
+                || (folder == std::string_view("states") && name.rfind(wanted + ".state", 0) == 0)) {
+                found.push_back(entry.path());
+            }
+        }
+    }
+    // When two only differ in capitals, the one the emulator uses comes first.
+    std::stable_partition(found.begin(), found.end(), [&](const auto& path) {
+        return path.filename().string().rfind(stem, 0) == 0;
+    });
+    return found;
+}
+
+/** Cartridges whose .sav from elsewhere has the same bytes as RetroArch's .srm. */
+bool sav_is_srm(std::string_view system_key) {
+    return system_key == "gba" || system_key == "gb" || system_key == "gbc";
+}
+
+/** Nothing was ever saved: the file is empty, or one value all through. */
+bool blank_save(const std::string& bytes) {
+    return bytes.find_first_not_of(bytes.empty() ? '\0' : bytes.front()) == std::string::npos;
+}
+
+std::string read_save(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), {}};
+}
+
+/**
+ * RetroArch and melonDS: save files named after the ROM, in <user>/saves. The key is
+ * the path of one of them below that folder.
+ */
+class FileSaves final : public SaveStore {
+public:
+    std::string_view kind() const override { return "file"; }
+
+    void list(
+        std::vector<SaveGameEntry>& out,
+        const SaveUser& user,
+        const SaveNameHints& hints,
+        GameMetaStore* meta) const override {
+        append_file_entries(out, user.name, user.directory, hints, meta);
+    }
+
+    std::vector<std::filesystem::path> find(const SaveUser& user, const std::string& stem) const override {
+        return files_of_stem(user.directory, stem);
+    }
+
+    void remove(const SaveUser& user, const std::string& key) const override {
+        delete_file_game(user.directory, key);
+    }
+
+    /** Saves from other emulators end in .sav. Use one when there is no .srm, or a blank one. */
+    void before_launch(const SaveUser& user, const SaveLaunch& launch) const override {
+        if (launch.stem.empty() || !sav_is_srm(launch.system_key)) {
+            return;
+        }
+        const auto saves = user.directory / "saves";
+        const auto sav = saves / (launch.stem + ".sav");
+        const auto srm = saves / (launch.stem + ".srm");
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(sav, ec) || blank_save(read_save(sav))) {
+            return;
+        }
+        const auto status = std::filesystem::status(srm, ec);
+        if (std::filesystem::exists(status)) {
+            std::ifstream readable(srm, std::ios::binary);
+            if (!std::filesystem::is_regular_file(status) || !readable || !blank_save(read_save(srm))) {
+                return;
+            }
+        } else if (status.type() != std::filesystem::file_type::not_found) {
+            return;
+        }
+        // Complete before it gets the name, so a full disk cannot leave half a save.
+        const auto part = saves / (launch.stem + ".srm.part");
+        std::filesystem::copy_file(sav, part, std::filesystem::copy_options::overwrite_existing, ec);
+        if (!ec) {
+            std::filesystem::rename(part, srm, ec);
+        }
+        if (ec) {
+            std::cerr << "saves: could not use " << sav << ": " << ec.message() << '\n';
+            remove_path_best_effort(part);
+            return;
+        }
+        std::cout << "saves: no " << srm.filename() << " with a save in it, copied " << sav.filename() << '\n';
+    }
+};
+
 } // namespace
 
-const SaveFormat kFileSaves{"file", append_file_entries, delete_file_game};
+const SaveStore& file_saves() {
+    static const FileSaves store;
+    return store;
+}
 
 } // namespace archstreamer::saves

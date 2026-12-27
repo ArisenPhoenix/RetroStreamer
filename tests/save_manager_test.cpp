@@ -5,6 +5,7 @@
 #include "host/catalog/catalog_ops.hpp"
 #include "host/catalog/game_meta_store.hpp"
 #include "host/catalog/save_manager.hpp"
+#include "host/catalog/saves/save_store.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -318,6 +319,67 @@ void test_renaming_a_game(const fs::path& root) {
     require(fs::exists(files / "The Saga - Second Part (1.4).srm"), "and so has a plain save file, capitals included");
 }
 
+std::string read(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), {}};
+}
+
+/** A .sav brought along from another emulator becomes the .srm, but never replaces a save. */
+void test_sav_from_elsewhere(const fs::path& root) {
+    const saves::SaveUser user{"anna", root};
+    const auto folder = root / "saves";
+    const auto launch = [&](const std::string& stem, const std::string& system) {
+        saves::file_saves().before_launch(user, {stem, {}, system});
+        return fs::exists(folder / (stem + ".srm")) ? read(folder / (stem + ".srm")) : "none";
+    };
+    const std::string blank(64, '\xff');
+
+    write(folder / "New.sav", "progress");
+    require(launch("New", "gba") == "progress", "a .sav is used when there is no .srm");
+    require(read(folder / "New.sav") == "progress", "and stays where it was");
+    write(folder / "New.srm", "more progress");
+    require(launch("New", "gba") == "more progress", "a real .srm is never replaced");
+
+    write(folder / "Blank.sav", "progress");
+    write(folder / "Blank.srm", blank);
+    require(launch("Blank", "gbc") == "progress", "a blank .srm is replaced");
+    write(folder / "Zeros.sav", "progress");
+    write(folder / "Zeros.srm", std::string(64, '\0'));
+    require(launch("Zeros", "gb") == "progress", "so is one of zeros");
+    write(folder / "Both.sav", blank);
+    require(launch("Both", "gba") == "none", "a blank .sav is not worth copying");
+
+    write(folder / "Sixty.sav", "progress");
+    require(launch("Sixty", "n64") == "none", "other systems lay their .srm out differently");
+    write(folder / "other game.sav", "progress");
+    require(launch("Other Game", "gba") == "none", "only a .sav of exactly this name is taken");
+    for (const auto& entry : fs::directory_iterator(folder)) {
+        require(entry.path().extension() != ".part", "nothing half done is left");
+    }
+}
+
+/** States have two endings, and names can differ in capitals only. */
+void test_renaming_files(const fs::path& root) {
+    const saves::SaveUser user{"anna", root};
+    write(root / "saves" / "Town.srm", "current");
+    write(root / "saves" / "town.srm", "older");
+    write(root / "saves" / "Town.rtc", "clock");
+    write(root / "saves" / "Town II.srm", "another game");
+    for (const char* name : {"Town.state", "Town.state1", "Town.state.auto", "Town.state.png", "Town II.state"}) {
+        write(root / "states" / name, "x");
+    }
+    std::vector<std::string> effects;
+    saves::file_saves().rename(user, "Town", "Village", effects);
+    require(read(root / "saves" / "Village.srm") == "current", "the save in use gets the new name");
+    require(read(root / "saves" / "town.srm") == "older", "the other one is not lost");
+    require(fs::exists(root / "saves" / "Village.rtc"), "the clock goes along");
+    require(fs::exists(root / "saves" / "Town II.srm") && fs::exists(root / "states" / "Town II.state"),
+            "a longer name is another game");
+    for (const char* name : {"Village.state", "Village.state1", "Village.state.auto", "Village.state.png"}) {
+        require(fs::exists(root / "states" / name), std::string("state: ") + name);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -356,6 +418,8 @@ int main() {
         test_deleting_one_system(saves);
         test_users(saves);
         test_renaming_a_game(root / "rename");
+        test_sav_from_elsewhere(root / "sav");
+        test_renaming_files(root / "files");
         std::cout << "save manager tests passed\n";
     } catch (const std::exception& error) {
         std::cerr << "FAILED: " << error.what() << '\n';

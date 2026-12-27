@@ -25,6 +25,8 @@ struct SaveLaunch {
     std::string stem;
     /** The console's own id for the title. Empty when unknown or when there is none. */
     std::string title_id;
+    /** Catalog system key, e.g. "gba". Only the stores that serve several systems need it. */
+    std::string system_key = {};
 };
 
 /**
@@ -89,5 +91,6 @@ const std::vector<const SaveStore*>& save_stores();
 const SaveStore* find_save_store(std::string_view kind);
 
 const SaveStore& switch_saves();
+const SaveStore& file_saves();
 
 } // namespace archstreamer::saves

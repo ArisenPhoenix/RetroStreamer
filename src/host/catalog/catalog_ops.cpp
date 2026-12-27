@@ -69,32 +69,6 @@ bool rename_path_best_effort(
     return true;
 }
 
-void rename_stem_files_in_dir(
-    const std::filesystem::path& dir,
-    std::string_view old_stem,
-    std::string_view new_stem,
-    std::vector<std::string>& effects) {
-    std::error_code ec;
-    if (!std::filesystem::is_directory(dir, ec)) {
-        return;
-    }
-    const auto old_l = to_lower_copy(std::string(old_stem));
-    const auto new_s = std::string(new_stem);
-    std::vector<std::filesystem::path> matches;
-    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
-        if (!entry.is_regular_file(ec)) {
-            continue;
-        }
-        if (to_lower_copy(entry.path().stem().string()) == old_l) {
-            matches.push_back(entry.path());
-        }
-    }
-    for (const auto& path : matches) {
-        const auto dest = path.parent_path() / (new_s + path.extension().string());
-        (void)rename_path_best_effort(path, dest, effects);
-    }
-}
-
 void rename_content_stem_across_saves(
     const std::filesystem::path& save_root,
     std::string_view old_stem,
@@ -116,8 +90,6 @@ void rename_content_stem_across_saves(
             continue;
         }
         const auto user_dir = user_entry.path();
-        rename_stem_files_in_dir(user_dir / "saves", old_stem, new_stem, effects);
-        rename_stem_files_in_dir(user_dir / "states", old_stem, new_stem, effects);
         for (const auto* store : saves::save_stores()) {
             store->rename({username, user_dir}, std::string(old_stem), std::string(new_stem), effects);
         }

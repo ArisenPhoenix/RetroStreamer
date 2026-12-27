@@ -8,9 +8,15 @@
 #include "host/catalog/game_meta_edit_log.hpp"
 #include "host/catalog/save_manager.hpp"
 
+#include <nlohmann/json.hpp>
+
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <string>
 #include <system_error>
 #include <utility>
 
@@ -199,6 +205,52 @@ std::string rom_basename_for_record(const GameMetaRecord& row) {
         return {};
     }
     return catalog_rom_stem_for(name, row.version);
+}
+
+/**
+ * Add-on files are called "<game> [<title id>]…". Give those that start with the old
+ * name the new one, in the folder and in the manifest that lists them.
+ */
+void rename_addon_files(
+    const std::filesystem::path& folder,
+    std::string_view old_name,
+    std::string_view new_name,
+    std::vector<std::string>& effects) {
+    std::error_code ec;
+    const auto old_start = to_lower_copy(sanitize_rom_basename(std::string(old_name))) + " [";
+    const auto new_start = sanitize_rom_basename(std::string(new_name)) + " [";
+    if (old_name.empty() || new_name.empty() || !std::filesystem::is_directory(folder, ec)) {
+        return;
+    }
+    std::map<std::string, std::string> renamed;
+    for (const auto& entry : std::filesystem::directory_iterator(folder, ec)) {
+        const auto name = entry.path().filename().string();
+        if (entry.is_regular_file(ec) && to_lower_copy(entry.path().extension().string()) == ".nsp"
+            && to_lower_copy(name).rfind(old_start, 0) == 0) {
+            renamed[name] = new_start + name.substr(old_start.size());
+        }
+    }
+    std::erase_if(renamed, [&](const auto& names) {
+        return names.first == names.second
+            || !rename_path_best_effort(folder / names.first, folder / names.second, effects);
+    });
+
+    const auto manifest = folder / "manifest.json";
+    std::ifstream in(manifest);
+    auto doc = nlohmann::json::parse(in, nullptr, false);
+    in.close();
+    if (renamed.empty() || !doc.is_object() || !doc.contains("nsps") || !doc["nsps"].is_array()) {
+        return;
+    }
+    for (auto& listed : doc["nsps"]) {
+        if (!listed.is_string()) {
+            continue;
+        }
+        if (const auto it = renamed.find(listed.get<std::string>()); it != renamed.end()) {
+            listed = it->second;
+        }
+    }
+    std::ofstream(manifest, std::ios::trunc) << doc.dump(2) << '\n';
 }
 
 std::filesystem::path planned_rom_path_for_record(const GameMetaRecord& row) {
@@ -458,9 +510,12 @@ CatalogOpResult apply_game_meta_edit(
     result.effects.push_back("rebuilt standard aliases");
 
     if (fs.apply_filesystem) {
-        if (old_stem != new_stem) {
-            rename_content_stem_across_saves(fs.save_root, old_stem, new_stem, result.effects);
-        }
+        // Saves are called what the ROM is called; content_stem is that in lowercase.
+        const auto old_save_stem = before.content_path.empty()
+            ? rom_basename_for_record(before)
+            : std::filesystem::path{before.content_path}.stem().string();
+        rename_content_stem_across_saves(
+            fs.save_root, old_save_stem, rom_basename_for_record(next), result.effects);
         if (old_asset != new_asset) {
             rename_art_asset_key(fs.art_root, old_asset, new_asset, result.effects);
         }
@@ -475,6 +530,11 @@ CatalogOpResult apply_game_meta_edit(
         if (old_game_id != next.game_id || old_system != new_system) {
             rename_dlc_game_directory(
                 dlc, old_system, new_system, old_game_id, next.game_id, result.effects);
+        }
+        if (before.display_name != next.display_name) {
+            rename_addon_files(
+                catalog_dlc_game_directory(dlc, new_system, next.game_id),
+                before.display_name, next.display_name, result.effects);
         }
         // One-shot: pull pre–game_id stem folders into the modern leaf.
         migrate_legacy_stem_dlc_to_game_id(

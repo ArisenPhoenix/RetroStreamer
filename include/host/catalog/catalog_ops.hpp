@@ -60,7 +60,7 @@ GameMetaRecord recompute_game_meta_identity(GameMetaRecord row);
  *   keeps old id as a catalog_id alias, deletes the old primary row.
  * - Rebuilds standard aliases for the surviving row.
  * - Optionally renames on-disk save stems, Art/<asset_key>/,
- *   DLC/<System>/<game_id>/, and the ROM file (+ Meta sidecar) to match
+ *   DLC/<System>/<game_id>/ and the add-ons in it, and the ROM file (+ Meta sidecar) to match
  *   catalog_rom_stem_for(display_name, version) when those change.
  * - content_stem is always recomputed (lowercased edge ROM stem); ignore any
  *   content_stem on [edited].

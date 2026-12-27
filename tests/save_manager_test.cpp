@@ -1,6 +1,8 @@
 // Listing and deleting saves for every save format, in a throwaway home directory.
 // Links only archstreamer_catalog.
+#include "common/dlc_paths.hpp"
 #include "common/game_identity.hpp"
+#include "host/catalog/catalog_ops.hpp"
 #include "host/catalog/game_meta_store.hpp"
 #include "host/catalog/save_manager.hpp"
 
@@ -10,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -272,6 +275,49 @@ void test_users(const fs::path& root) {
     require(fs::is_directory(user_template_directory() / "saves"), "for its own place");
 }
 
+/** Renaming a game takes its saves and its add-ons along. */
+void test_renaming_a_game(const fs::path& root) {
+    GameMetaStore meta;
+    GameMetaRecord row;
+    row.system_key = "switch";
+    row.display_name = "Saga, The - Second Part";
+    row.version = "1.4";
+    row = recompute_game_meta_identity(row);
+    require(meta.upsert(row), "add the game");
+
+    CatalogFsOptions options;
+    options.save_root = root / "saves";
+    options.art_root = root / "Art";
+    options.dlc_root = root / "DLC";
+    const auto saves = options.save_root / "anna" / "switch" / "saves";
+    write(saves / "Saga, The - Second Part (1.4)" / "main", "progress");
+    const auto files = options.save_root / "anna" / "saves";
+    write(files / "Saga, The - Second Part (1.4).srm", "progress");
+    const std::string update = " [0100ABCD12340800][v1.4][UPD].nsp";
+    const auto old_folder = catalog_dlc_game_directory(options.dlc_root, "switch", row.game_id);
+    write(old_folder / ("Saga, The - Second Part" + update), "update");
+    write(old_folder / "Extra Costumes [0100ABCD12341001][DLC].nsp", "dlc");
+    write(old_folder / "manifest.json",
+          R"({"nsps":["Saga, The - Second Part)" + update + R"(","Extra Costumes [0100ABCD12341001][DLC].nsp"]})");
+
+    auto edited = row;
+    edited.display_name = "The Saga - Second Part";
+    const auto result = apply_game_meta_edit(meta, row.game_id, edited, options);
+    require(result.ok, "rename: " + result.message);
+
+    const auto folder = catalog_dlc_game_directory(options.dlc_root, "switch", result.new_game_id);
+    require(fs::exists(folder / ("The Saga - Second Part" + update)), "the update has the new name");
+    require(fs::exists(folder / "Extra Costumes [0100ABCD12341001][DLC].nsp"), "a DLC with its own name keeps it");
+    std::ifstream in(folder / "manifest.json");
+    const std::string manifest{std::istreambuf_iterator<char>(in), {}};
+    require(manifest.find("\"The Saga - Second Part" + update) != std::string::npos
+                && manifest.find("Saga, The") == std::string::npos
+                && manifest.find("Extra Costumes") != std::string::npos,
+            "the manifest lists the files as they are now called");
+    require(fs::exists(saves / "The Saga - Second Part (1.4)" / "main"), "the save has the new name");
+    require(fs::exists(files / "The Saga - Second Part (1.4).srm"), "and so has a plain save file, capitals included");
+}
+
 } // namespace
 
 int main() {
@@ -309,6 +355,7 @@ int main() {
         test_deleting_one_game(saves);
         test_deleting_one_system(saves);
         test_users(saves);
+        test_renaming_a_game(root / "rename");
         std::cout << "save manager tests passed\n";
     } catch (const std::exception& error) {
         std::cerr << "FAILED: " << error.what() << '\n';

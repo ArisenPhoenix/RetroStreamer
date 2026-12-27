@@ -158,7 +158,8 @@ void start_deferred_gamescope_video_if_needed(
     MediaServer* media_server,
     const std::string& video_resolution,
     std::vector<MediaClientStream>& media_streams,
-    int owner_pid) {
+    int owner_pid,
+    const std::function<bool()>& still_running) {
     auto* gst = dynamic_cast<GStreamerMediaServer*>(media_server);
     if (gst == nullptr || !gst->video_deferred()) {
         return;
@@ -174,8 +175,12 @@ void start_deferred_gamescope_video_if_needed(
         std::chrono::seconds(20),
         expect_w,
         expect_h,
-        owner_pid);
+        owner_pid,
+        still_running);
     if (!node.has_value()) {
+        if (still_running && !still_running()) {
+            throw std::runtime_error("the emulator stopped before it showed a picture");
+        }
         throw std::runtime_error(
             "gamescope did not publish a PipeWire Video/Source for this session "
             "(media.name=gamescope; timed out waiting for this slot's node)");

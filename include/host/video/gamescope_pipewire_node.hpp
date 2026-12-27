@@ -1,6 +1,7 @@
 #pragma once
 
 #include <chrono>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -32,12 +33,13 @@ struct GamescopePipeWireTarget {
 /**
  * Poll `pw-dump` until a suitable gamescope Video/Source appears or `timeout`
  * elapses. Returns both the PipeWire node id for `path=` and object serial for
- * `target-object=` when available.
+ * `target-object=` when available. Gives up at once when `keep_waiting` says no.
  */
 [[nodiscard]] std::optional<GamescopePipeWireTarget> wait_for_gamescope_pipewire_node(
     std::chrono::milliseconds timeout,
     int expect_width = 0,
     int expect_height = 0,
-    int owner_pid = 0);
+    int owner_pid = 0,
+    const std::function<bool()>& keep_waiting = {});
 
 } // namespace archstreamer

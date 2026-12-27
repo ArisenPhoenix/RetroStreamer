@@ -47,7 +47,8 @@ void start_deferred_gamescope_video_if_needed(
     MediaServer* /*media_server*/,
     const std::string& /*video_resolution*/,
     std::vector<MediaClientStream>& /*media_streams*/,
-    int /*owner_pid*/) {
+    int /*owner_pid*/,
+    const std::function<bool()>& /*still_running*/) {
     // Gamescope PipeWire path is Linux-only.
 }
 

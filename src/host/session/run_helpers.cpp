@@ -415,6 +415,23 @@ void SessionLoopCadence::tick() {
     } 
 }
 
+void start_video_or_relaunch(SessionRuntime& runtime, const std::function<void()>& start_video) {
+    for (int tries_left = 4;; --tries_left) {
+        try {
+            start_video();
+            return;
+        } catch (const std::exception&) {
+            if (tries_left == 0 || runtime.emulator_running()
+                || runtime.last_stderr_tail().find("arp_check") == std::string::npos) {
+                throw;
+            }
+        }
+        std::cout << "firejail could not check the session's address; starting the emulator again\n";
+        runtime.stop_emulator();
+        runtime.start_emulator();
+    }
+}
+
 void post_emulator_start_warmup(
     MediaServer* media,
     HostAppConfig& config,
@@ -429,11 +446,14 @@ void post_emulator_start_warmup(
     const std::string& preferred_display,
     std::string_view log_prefix,
     SessionAudioChannel* audio_channel) {
-    start_deferred_gamescope_video_if_needed(
-        media,
-        config.media.video.resolution,
-        streams,
-        runtime.emulator().process_id().value_or(0));
+    start_video_or_relaunch(runtime, [&] {
+        start_deferred_gamescope_video_if_needed(
+            media,
+            config.media.video.resolution,
+            streams,
+            runtime.emulator().process_id().value_or(0),
+            [&runtime] { return runtime.emulator_running(); });
+    });
 
     if (present.uses_pipewire() && keyboard != nullptr) {
         plug_gamescope_virtual_keyboard_after_start(

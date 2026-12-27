@@ -5,6 +5,7 @@
 #include "host/contracts/present.hpp"
 #include "host/video/video_settings.hpp"
 
+#include <functional>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -113,12 +114,14 @@ void apply_retroarch_vgl_prefix(
  * If media deferred PipeWire video (gamescope), wait for the node and start it.
  * No-op on Windows / when not deferred.
  * owner_pid: gamescope wrapper pid when known; used to avoid latching a stale node.
+ * still_running: whether that process is; without it there is nothing to wait for.
  */
 void start_deferred_gamescope_video_if_needed(
     MediaServer* media_server,
     const std::string& video_resolution,
     std::vector<MediaClientStream>& media_streams,
-    int owner_pid = 0);
+    int owner_pid = 0,
+    const std::function<bool()>& still_running = {});
 
 /** True when this platform supports Gamescope capture paths. */
 bool platform_supports_gamescope_capture();

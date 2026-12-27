@@ -14,6 +14,7 @@
 
 #include <chrono>
 #include <memory>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -92,6 +93,12 @@ std::string format_emulator_exit_summary(int code);
 void start_emulator_and_verify(
     SessionRuntime& runtime,
     EmulatorStartFailDetail fail_detail);
+
+/**
+ * Run start_video, which throws when no picture comes. firejail sometimes dies while
+ * it checks that the session's address is free; then the emulator is started again.
+ */
+void start_video_or_relaunch(SessionRuntime& runtime, const std::function<void()>& start_video);
 
 /**
  * Deferred gamescope video latch, 500ms audio re-park, optional A-pulse.

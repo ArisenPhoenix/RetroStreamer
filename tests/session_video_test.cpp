@@ -2,19 +2,26 @@
 // stream, handing a client over to a replacement encode, and losing a client.
 #include "common/serialization.hpp"
 #include "host/client/stream_adaptation.hpp"
+#include "host/session/run_helpers.hpp"
+#include "host/session/runtime.hpp"
 #include "host/session/session_video_controller.hpp"
 
 #include <chrono>
 #include <csignal>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 #include <variant>
 #include <vector>
 
 #include <sys/socket.h>
+#include <unistd.h>
 
 using namespace archstreamer;
 
@@ -273,6 +280,52 @@ void test_stall_restarts_give_up_on_a_client_they_do_not_help() {
     require(test.media.layout_restarts == 3, "once bob decodes again, a new stall may restart it");
 }
 
+#ifdef __linux__
+/** An emulator that dies `failures` times with `message` before it keeps running. */
+void test_relaunch(const std::string& message, int failures, int expected_starts) {
+    const auto directory = std::filesystem::temp_directory_path()
+        / ("archstreamer-relaunch-test-" + std::to_string(::getpid()));
+    std::filesystem::create_directories(directory);
+    ::setenv("XDG_CACHE_HOME", (directory / "cache").c_str(), 1); // Its output is not the user's last log.
+    const auto script = directory / "emulator";
+    const auto starts = directory / "starts";
+    std::ofstream(script) << "#!/bin/sh\necho x >> '" << starts.string() << "'\n[ $(wc -l < '"
+                          << starts.string() << "') -gt " << failures << " ] && exec sleep 30\necho '"
+                          << message << "' >&2\nexit 1\n";
+    std::filesystem::permissions(script, std::filesystem::perms::owner_all);
+    RetroArchLaunchConfig config;
+    config.standalone = true;
+    config.quiet_stdio = true;
+    config.core_path = script;
+    config.content_path = script;
+    auto runtime = make_session_runtime({});
+    runtime->bind_launch_config(config);
+    runtime->start_emulator();
+    bool started = true;
+    try {
+        start_video_or_relaunch(*runtime, [&] {
+            for (int i = 0; i < 25; ++i) {
+                if (!runtime->emulator_running()) {
+                    throw std::runtime_error("no picture");
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+        });
+    } catch (const std::runtime_error&) {
+        started = false;
+    }
+    runtime->stop_emulator();
+    std::ifstream in(starts);
+    int count = 0;
+    for (std::string line; std::getline(in, line);) {
+        ++count;
+    }
+    std::filesystem::remove_all(directory);
+    require(started == (count > failures), "it only counts as started when it keeps running");
+    require(count == expected_starts, "only a failed address check is worth another start");
+}
+#endif
+
 } // namespace
 
 int main() {
@@ -287,6 +340,11 @@ int main() {
         test_lost_connections();
         test_refused_handover("");
         test_refused_handover("rtp://127.0.0.1:5104/an-encode-that-was-already-replaced");
+#ifdef __linux__
+        test_relaunch("Error select: arp.c:202 arp_check: Invalid argument", 2, 3);
+        test_relaunch("Error select: arp.c:202 arp_check: Invalid argument", 99, 5);
+        test_relaunch("cannot open the game", 99, 1);
+#endif
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';
         return 1;

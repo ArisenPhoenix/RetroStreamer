@@ -341,9 +341,10 @@ std::optional<GamescopePipeWireTarget> wait_for_gamescope_pipewire_node(
     std::chrono::milliseconds timeout,
     int expect_width,
     int expect_height,
-    int owner_pid) {
+    int owner_pid,
+    const std::function<bool()>& keep_waiting) {
     const auto deadline = std::chrono::steady_clock::now() + timeout;
-    while (std::chrono::steady_clock::now() < deadline) {
+    while (std::chrono::steady_clock::now() < deadline && (!keep_waiting || keep_waiting())) {
         const auto dump = read_command_output("pw-dump 2>/dev/null");
         if (auto node = select_gamescope_pipewire_node_from_dump(
                 dump, expect_width, expect_height, owner_pid);

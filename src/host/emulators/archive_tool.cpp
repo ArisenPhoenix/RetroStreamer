@@ -50,11 +50,12 @@ pid_t start(const std::vector<std::string>& argv, int stdout_fd, int stderr_fd =
     return failed == 0 ? pid : -1;
 }
 
-/** Up to @max_bytes of the program's output, stopping it as soon as there is enough. */
+/** Up to @max_bytes of the program's output after the first @skip, stopping it once there is enough. */
 std::string read_output(
     const std::vector<std::string>& argv,
     std::size_t max_bytes,
-    std::chrono::milliseconds timeout) {
+    std::chrono::milliseconds timeout,
+    std::uintmax_t skip = 0) {
     int ends[2];
     // Close-on-exec, or a program started by another thread would hold it open.
     if (::pipe2(ends, O_CLOEXEC) != 0) {
@@ -72,14 +73,19 @@ std::string read_output(
             break;
         }
         char buffer[65536];
-        const auto count = ::read(ends[0], buffer, std::min(sizeof(buffer), max_bytes - out.size()));
+        const auto wanted = skip > 0 ? skip : static_cast<std::uintmax_t>(max_bytes - out.size());
+        const auto count = ::read(ends[0], buffer, std::min<std::uintmax_t>(sizeof(buffer), wanted));
         if (count < 0 && errno == EINTR) {
             continue;
         }
         if (count <= 0) {
             break;
         }
-        out.append(buffer, static_cast<std::size_t>(count));
+        if (skip > 0) {
+            skip -= static_cast<std::uintmax_t>(count);
+        } else {
+            out.append(buffer, static_cast<std::size_t>(count));
+        }
     }
     ::close(ends[0]);
     if (pid > 0) {
@@ -181,9 +187,10 @@ std::string read_archive_file(
     const std::filesystem::path& archive,
     const std::string& entry,
     std::size_t max_bytes,
-    std::chrono::milliseconds timeout) {
+    std::chrono::milliseconds timeout,
+    std::uintmax_t skip) {
 #if defined(_WIN32)
-    (void)archive, (void)entry, (void)max_bytes, (void)timeout;
+    (void)archive, (void)entry, (void)max_bytes, (void)timeout, (void)skip;
     return {};
 #else
     const auto tool = find_7z();
@@ -195,7 +202,7 @@ std::string read_archive_file(
     // which takes many seconds on a large archive.
     return read_output(
         {tool->string(), "x", "-so", "-mmt=1", "-spd", "-i!" + entry, "--", archive.string()},
-        max_bytes, timeout);
+        max_bytes, timeout, skip);
 #endif
 }
 

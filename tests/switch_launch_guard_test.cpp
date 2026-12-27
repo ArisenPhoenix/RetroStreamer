@@ -161,7 +161,11 @@ void test_compressed_content(const fs::path& root) {
         check(map->rom_path.extension() == ".nsp", "m3m resolves to the .nsp");
         check(!ryujinx_unsupported_content_message(map->rom_path, true).has_value(),
               "repointed m3m launches");
+        check(!map->rom_has_several_games, "a ROM is one game unless the .m3m says otherwise");
     }
+    write(dir / "Pokemon Legends Z-A.m3m", "ROM_HAS_SEVERAL_GAMES=1\n", true);
+    const auto several = parse_m3m_playlist(dir / "Pokemon Legends Z-A.m3m", &error);
+    check(several.has_value() && several->rom_has_several_games, "a cartridge of several games");
 }
 
 void test_key_sync(const fs::path& root) {

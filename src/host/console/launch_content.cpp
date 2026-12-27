@@ -19,6 +19,7 @@ SessionContentInfo resolve_session_content_info(
         content.catalog_content_path = hosted_game.content_path;
         content.m3m_title_id = hosted_game.m3m_title_id;
         content.m3m_texture_pack = hosted_game.m3m_texture_pack;
+        content.m3m_rom_has_several_games = hosted_game.m3m_rom_has_several_games;
         content.playlist_discs = hosted_game.info.playlist_discs;
     } else if (const auto info = catalog.find(game_id); info.has_value()) {
         content.system_key = info->system_key;
@@ -138,6 +139,7 @@ SwitchLaunchContent resolve_switch_launch_content(
             << '\n';
     }
     switch_content.texture_pack = content.m3m_texture_pack;
+    switch_content.rom_has_several_games = content.m3m_rom_has_several_games;
     return switch_content;
 }
 

@@ -4,6 +4,7 @@
 #include "host/emulators/standalone_emulator.hpp"
 #include "host/emulators/switch/ldn_net_isolation.hpp"
 #include "host/emulators/switch/switch_content_format.hpp"
+#include "host/emulators/switch_save_share.hpp"
 
 #include <stdexcept>
 
@@ -58,6 +59,12 @@ SwitchBackendPrepResult RyujinxBackend::prepare(
         ryujinx_user, pad_plan.pads, pad_plan.exclusive_filter);
     result.ryujinx_profile = std::move(ryujinx_user);
     launch_config.standalone_args_before_content = {"--fullscreen"};
+    if (ctx.rom_has_several_games) {
+        // Without it Ryujinx starts the first game on the cartridge.
+        launch_config.standalone_args_before_content.insert(
+            launch_config.standalone_args_before_content.end(),
+            {"-i", normalize_switch_title_id(ctx.title_id)});
+    }
 
     finish_prep_save_sync(ctx, result);
     return result;

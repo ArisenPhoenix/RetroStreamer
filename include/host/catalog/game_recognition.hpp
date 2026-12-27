@@ -62,7 +62,13 @@ struct GameFileFacts {
 };
 GameFileFacts read_game_header(std::string_view head, std::string_view extension);
 
-/** Why this file cannot be complete, or empty. */
+/**
+ * How many games a Switch cartridge holds, given the bytes its secure partition starts
+ * with; 0 when they are not that.
+ */
+std::size_t games_on_cartridge(std::string_view partition);
+
+/** Why this file or archive cannot be complete, or empty. */
 std::string incomplete_file_message(const std::filesystem::path& file);
 
 /** The other files a playlist, cue sheet or .m3m needs. */

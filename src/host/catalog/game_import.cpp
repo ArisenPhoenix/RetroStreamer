@@ -135,7 +135,8 @@ public:
                 bytes += file->bytes;
             }
             begin_("Unpacking " + members.front()->what, bytes);
-            run(folder, bytes, "Could not unpack " + file_name(archive), [&](const ProgramPoll& poll) {
+            run(folder, bytes, "Could not unpack " + file_name(archive)
+                    + ". It may be damaged or still downloading", [&](const ProgramPoll& poll) {
                 return extract_archive(archive, entries, folder, poll);
             });
             for (const auto* file : members) {
@@ -466,7 +467,8 @@ GameImportPlan GameImportContext::Library::plan(
                     quoted(catalog_label_for(row->display_name, row->version)) + ".");
             return plan;
         }
-        if (const auto member = members.find(lower_name(source)); member != members.end()) {
+        const auto member = members.find(lower_name(source));
+        if (member != members.end() && !request.rom_has_several_games) {
             problem("Already part of " + file_name(member->second) + "; register that file instead.");
             return plan;
         }
@@ -480,10 +482,8 @@ GameImportPlan GameImportContext::Library::plan(
     if (in_archive && !find_7z()) {
         problem("Unpacking this needs the 7z program, which is not installed.");
     }
-    if (!in_archive) {
-        if (const auto incomplete = incomplete_file_message(source); !incomplete.empty()) {
-            problem(incomplete);
-        }
+    if (const auto incomplete = incomplete_file_message(source); !incomplete.empty()) {
+        problem(incomplete);
     }
     bool any_compressed = compressed;
 
@@ -520,8 +520,9 @@ GameImportPlan GameImportContext::Library::plan(
     if (!plan.in_library && !companions.files.empty()) {
         folder /= stem;
     }
+    bool rom_is_there = false;
     const bool writes_m3m = system->key == "switch" && extension != "m3m"
-        && (request.switch_addons || !request.addons.empty());
+        && (request.switch_addons || request.rom_has_several_games || !request.addons.empty());
     plan.catalog_path = (folder / (stem + (writes_m3m ? ".m3m" : suffix))).lexically_normal();
     if (!scan_reads_as(plan.catalog_path, system->key)) {
         problem(plan.in_library
@@ -534,11 +535,22 @@ GameImportPlan GameImportContext::Library::plan(
     if (writes_m3m) {
         // The .m3m names the ROM, so the ROM can keep its own name unless that is taken.
         auto rom = plan.in_library ? source : folder / unpacked;
-        if (!plan.in_library && names.contains(lower_name(rom))) {
-            rom = folder / (stem + suffix);
-        }
         if (!plan.in_library) {
-            plan.files.push_back(main_file(rom));
+            auto file = main_file(rom);
+            file.shared = request.rom_has_several_games;
+            // Left by another game on the same cartridge, registered earlier.
+            const auto taken = names.find(lower_name(rom));
+            rom_is_there = file.shared && !file.compressed && taken != names.end() && taken->second == rom
+                && members.contains(lower_name(rom)) && size_of(rom) == file.bytes;
+            if (taken != names.end() && !rom_is_there) {
+                rom = folder / (stem + suffix);
+                file.to = rom;
+                // Under this game's own name there is nothing to share.
+                file.shared = false;
+            }
+            if (!rom_is_there) {
+                plan.files.push_back(std::move(file));
+            }
         }
         plan.hides.push_back(lower_name(rom));
 
@@ -568,8 +580,12 @@ GameImportPlan GameImportContext::Library::plan(
             plan.m3m_text +=
                 "TEXTURE_PACK=" + (relative.empty() ? pack : relative).generic_string() + "\n";
         }
+        if (request.rom_has_several_games) {
+            plan.m3m_text += "ROM_HAS_SEVERAL_GAMES=1\n";
+            plan.notes.push_back("One of several games in " + file_name(rom) + ", which is stored once.");
+        }
         if (std::count(plan.m3m_text.begin(), plan.m3m_text.end(), '\n')
-            != (request.texture_pack.empty() ? 4 : 5)) {
+            != 4 + (request.texture_pack.empty() ? 0 : 1) + (request.rom_has_several_games ? 1 : 0)) {
             problem("The Switch fields must each fit on one line.");
         }
     } else {
@@ -630,11 +646,10 @@ GameImportPlan GameImportContext::Library::plan(
                 problem("There is no such file: " + addon.source.string());
                 continue;
             }
-            if (addon.member.empty()) {
-                if (const auto incomplete = incomplete_file_message(addon.source); !incomplete.empty()) {
-                    problem(name + ": " + incomplete);
-                }
-            } else if (!in_archive && !find_7z()) {
+            if (const auto incomplete = incomplete_file_message(addon.source); !incomplete.empty()) {
+                problem(name + ": " + incomplete);
+            }
+            if (!addon.member.empty() && !in_archive && !find_7z()) {
                 problem("Unpacking " + name + " needs the 7z program, which is not installed.");
             }
             // The launcher finds these by the game's name, the id and the tag.
@@ -679,7 +694,7 @@ GameImportPlan GameImportContext::Library::plan(
         problem(file_name(plan.catalog_path) + " is the name of a file inside " +
                 file_name(member->second) + ", so the catalog would hide it. Change the name.");
     }
-    if (!plan.in_library) {
+    if (!plan.in_library && !rom_is_there) {
         for (const auto& name : plan.hides) {
             if (const auto taken = names.find(name); taken != names.end()) {
                 problem("The library already has " + taken->second.string() +
@@ -756,6 +771,12 @@ std::vector<GameImportPlan> GameImportContext::plan(
         if (plan.catalog_path.empty()) {
             continue;
         }
+        // Games on one cartridge use the same ROM, so for that they count as one.
+        const auto same_rom = !requests[i].rom_has_several_games ? i : static_cast<std::size_t>(
+            std::find_if(requests.begin(), requests.end(), [&](const auto& other) {
+                return other.rom_has_several_games && other.source == requests[i].source
+                    && other.member == requests[i].member;
+            }) - requests.begin());
         // Two builds may share a name, but not a name and a version.
         bool repeated = clash(
             "game\n" + plan.info.system_key + '\n'
@@ -763,15 +784,19 @@ std::vector<GameImportPlan> GameImportContext::plan(
             i);
         repeated |= clash("file\n" + lower_name(plan.catalog_path), i);
         for (const auto& file : plan.files) {
-            repeated |= clash("path\n" + lower_string(file.to.string()), i);
-            repeated |= clash("source\n" + file.from.string() + '\n' + file.member, i);
+            const auto owner = file.shared ? same_rom : i;
+            repeated |= clash("path\n" + lower_string(file.to.string()), owner);
+            repeated |= clash("source\n" + file.from.string() + '\n' + file.member, owner);
+            if (owner != i) {
+                continue; // The first one brings it in.
+            }
             if (!file.in_place && (!options_.move_files || !file.member.empty() || file.compressed)) {
                 // A decompressed file is larger, but how much is not known yet.
                 bytes += file.compressed ? file.bytes * 3 / 2 : file.bytes;
             }
         }
         for (const auto& name : plan.hides) {
-            repeated |= clash("file\n" + name, i);
+            repeated |= clash("file\n" + name, same_rom);
         }
         if (repeated) {
             plan.problems.push_back("Another game in this list has the same file or name.");
@@ -875,6 +900,7 @@ GameImportReport register_games(
             advance(0);
         };
     std::vector<bool> placed(plans.size(), false);
+    std::set<fs::path> shared_files;
     for (std::size_t i = 0; i < plans.size(); ++i) {
         const auto& plan = plans[i];
         auto& outcome = report.games[i];
@@ -889,8 +915,17 @@ GameImportReport register_games(
             Undo undo;
             begin("Starting", 0);
             Unpacker unpacker(options.rom_root.parent_path(), begin, advance);
-            unpacker.unpack(plan.files);
+            std::vector<GameImportFile> files;
             for (const auto& file : plan.files) {
+                if (file.shared && shared_files.contains(file.to)) {
+                    begin("Using the ROM already brought in", work_for(file));
+                    advance(work_for(file)); // An earlier game in the list brought it in.
+                } else {
+                    files.push_back(file);
+                }
+            }
+            unpacker.unpack(files);
+            for (const auto& file : files) {
                 make_folders(file.to.parent_path(), undo);
                 if (path_exists(file.to) && !same_file(file.from, file.to)) {
                     throw std::runtime_error("There is already a file at " + file.to.string());
@@ -945,6 +980,11 @@ GameImportReport register_games(
             write_text(plan.meta_path, meta, undo);
             undo.commit();
             placed[i] = true;
+            for (const auto& file : files) {
+                if (file.shared) {
+                    shared_files.insert(file.to);
+                }
+            }
         } catch (const Cancelled&) {
             report.cancelled = true;
             outcome.message = "Cancelled.";

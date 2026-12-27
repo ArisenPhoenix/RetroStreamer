@@ -74,6 +74,11 @@ struct GameImportRequest {
     std::string base;
     /** Optional; linked where it is, never copied. */
     std::filesystem::path texture_pack;
+    /**
+     * Switch: the file is a cartridge of several games and title_id is one of them.
+     * Each is a request of its own with the same source, and they share one ROM.
+     */
+    bool rom_has_several_games = false;
 };
 
 struct GameImportOptions {
@@ -98,6 +103,8 @@ struct GameImportFile {
     bool compressed = false;
     /** Already in the library, so only its name changes. */
     bool in_place = false;
+    /** Other games in the list use this file too: whichever comes first brings it in. */
+    bool shared = false;
 };
 
 /** What registering one game would do. Nothing is written while problems is not empty. */

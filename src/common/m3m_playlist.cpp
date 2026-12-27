@@ -105,6 +105,9 @@ std::optional<M3mPlaylist> parse_m3m_playlist(
         out.texture_pack = pack->second;
         out.texture_pack_path = (m3m_path.parent_path() / out.texture_pack).lexically_normal();
     }
+    if (const auto several = values.find("ROM_HAS_SEVERAL_GAMES"); several != values.end()) {
+        out.rom_has_several_games = several->second == "1";
+    }
 
     std::error_code ec;
     if (!std::filesystem::is_regular_file(out.rom_path, ec) || ec) {

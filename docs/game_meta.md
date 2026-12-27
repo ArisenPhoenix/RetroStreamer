@@ -163,6 +163,15 @@ a Switch game that has them.
   match an update or DLC to its game when no title id settles it, and to mention a
   catalog entry that looks the same. It never renames or merges anything by itself.
 
+A Switch cartridge can hold several games (a collection, a twin pack). Its file list says
+how many, but their title ids are encrypted, so the updates or DLC beside it tell them
+apart: each game gets a card named after its update. They are registered as one `.m3m`
+each, all naming the same ROM, which is stored once. `ROM_HAS_SEVERAL_GAMES=1` in the
+`.m3m` makes the host pass `TITLE_ID` to Ryujinx, which starts the first game otherwise.
+Yuzu cannot choose, so there the launch is refused.
+
+An archive with holes in it (a download that is still running) is refused as incomplete.
+
 `GameImportContext::plan` (`game_import.hpp`) checks the cards without writing anything;
 `register_games` then, per game:
 

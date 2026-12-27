@@ -397,6 +397,96 @@ void test_folder(const Fixture& f) {
     f.require_problem(wrong, "for another game");
 }
 
+/** A cartridge with these files in its secure partition. */
+std::string cartridge(const std::vector<std::string>& names) {
+    std::string bytes(0x200, '\0');
+    const auto put = [&bytes](std::size_t at, std::uint64_t value) {
+        for (int i = 0; i < 4; ++i) {
+            bytes[at + i] = static_cast<char>(value >> (8 * i));
+        }
+    };
+    bytes.replace(0x100, 4, "HEAD");
+    put(0x104, 1);
+    std::string table;
+    bytes += "HFS0" + std::string(12 + names.size() * 0x40, '\0');
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        put(0x200 + 16 + i * 0x40 + 16, table.size());
+        table += names[i] + '\0';
+    }
+    put(0x204, names.size());
+    put(0x208, table.size());
+    return bytes + table + std::string(5000, 'g');
+}
+
+void test_cartridge_of_several_games(const Fixture& f) {
+    // Three games, one with an update on the cartridge as well.
+    const auto bytes = cartridge({"a.cnmt.nca", "a.nca", "b.cnmt.nca", "c.cnmt.nca", "d.cnmt.nca", "d.tik"});
+    require(games_on_cartridge(std::string_view(bytes).substr(0x200)) == 3, "games on a cartridge");
+    require(games_on_cartridge("HFS0") == 0, "a cut list");
+
+    const auto folder = f.inbox / "Chronicle I-III Collection (Japan)";
+    const auto update = [&](const std::string& name, const std::string& id) {
+        write(folder / (name + " (World) (En,Ja) (v65536) (v1.0.1_5) (Update).nsp"), nsp(id, 10));
+    };
+    write(folder / "Chronicle I-III Collection (Japan).xci", bytes);
+    pack(folder / "Chronicle I-III Collection (Japan).7z", {folder / "Chronicle I-III Collection (Japan).xci"});
+    update("Chronicle", "0100111100000800");
+    update("Chronicle II", "0100111100002800");
+    const auto two = recognise_games({folder}, f.options);
+    require(two.games.size() == 2 && two.notes.size() == 1 && two.notes[0].find("holds 3 games") != std::string::npos,
+            "a game without an update is mentioned");
+    update("Chronicle III", "0100111100004800");
+    const auto found = recognise_games({folder}, f.options);
+    require(found.games.size() == 3 && found.orphan_addons.empty() && found.notes.empty(), "a card per game");
+    require(found.games[1].display_name == "Chronicle II" && found.games[1].title_id == "0100111100002000"
+                && found.games[1].version == "1.0.1_5" && found.games[1].region == "world"
+                && found.games[1].addons.size() == 1,
+            "each named after its update: " + found.games[1].display_name + " " + found.games[1].version);
+
+    const auto register_all = [&](const std::vector<GameImportRequest>& requests) {
+        const auto report = register_games(requests, f.options, [](const GameImportProgress& state) {
+            require(state.step_done <= state.step_total && state.bytes_done <= state.bytes_total, "progress in range");
+            return true;
+        });
+        for (const auto& game : report.games) {
+            require(game.ok, "register from a cartridge: " + game.message);
+        }
+        return report;
+    };
+    const auto first = register_all({found.games[0], found.games[1]});
+    register_all({found.games[2]}); // Later, using the ROM that is there.
+    const auto rom = f.games / "Switch" / "Chronicle I-III Collection (Japan).xci";
+    require(read(rom) == bytes, "the ROM is stored under its own name");
+    require(read(first.games[1].catalog_path).find("TITLE_ID=0100111100002000\n") != std::string::npos
+                && read(first.games[1].catalog_path).find("ROM_HAS_SEVERAL_GAMES=1\n") != std::string::npos,
+            ".m3m names its game: " + read(first.games[1].catalog_path));
+    int chronicles = 0;
+    std::size_t roms = 0;
+    for (const auto& game : scan_game_catalog(f.games).list().games) {
+        chronicles += game.display_name.rfind("Chronicle", 0) == 0 ? 1 : 0;
+    }
+    for (const auto& entry : fs::directory_iterator(f.games / "Switch")) {
+        roms += entry.path().filename().string().rfind("Chronicle I-III", 0) == 0 ? 1 : 0;
+    }
+    require(chronicles == 3 && roms == 1,
+            "three games, one ROM: " + std::to_string(chronicles) + ", " + std::to_string(roms));
+}
+
+void test_missing_parts(const Fixture& f) {
+    // As a download leaves it: full size, with a hole where data has yet to arrive.
+    const auto folder = f.inbox / "partial";
+    write(folder / "Partial.gba", std::string(100000, 'p'));
+    pack(folder / "Partial.7z", {folder / "Partial.gba"});
+    auto request = f.suggest(folder / "Partial.7z");
+    fs::resize_file(folder / "Partial.7z", 1 << 20);
+    f.require_problem(request, "may still be downloading");
+    fs::resize_file(folder / "Partial.7z", 0);
+    fs::resize_file(folder / "Partial.7z", 1 << 20);
+    const auto found = recognise_games({folder / "Partial.7z"}, f.options);
+    require(found.notes.size() == 1 && found.notes[0].find("still be downloading") != std::string::npos,
+            "an unreadable partial archive says so");
+}
+
 void test_machine_names_and_nsz(const Fixture& f) {
     const auto folder = f.inbox / "Creature_Tales_Z-B_NSW-GROUP";
     write(folder / "v-creature_tales_z_b.nsz", nsp("0100eeeeffff0000"));
@@ -450,6 +540,8 @@ int main() {
         if (find_7z()) {
             test_archives(fixture);
             test_folder(fixture);
+            test_cartridge_of_several_games(fixture);
+            test_missing_parts(fixture);
         } else {
             std::cout << "7z is not installed: archive tests skipped\n";
         }

@@ -18,6 +18,8 @@ namespace archstreamer {
  * Optional:
  *   TEXTURE_PACK — path relative to the .m3m (directory, or .7z/.zip/.rar).
  *   Missing key, empty value, or a path that is not on disk: play without it.
+ *   ROM_HAS_SEVERAL_GAMES — 1 when the ROM is a cartridge of several games. TITLE_ID
+ *   then says which one to start, and each game has an .m3m naming the same ROM.
  */
 struct M3mPlaylist {
     std::string title_id;
@@ -27,6 +29,7 @@ struct M3mPlaylist {
     std::filesystem::path rom_path; // absolute/lexically_normal resolved path
     std::string texture_pack; // as written; empty when omitted
     std::filesystem::path texture_pack_path; // resolved; may not exist yet
+    bool rom_has_several_games = false;
 };
 
 /**

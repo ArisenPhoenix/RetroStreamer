@@ -30,12 +30,16 @@ struct ArchiveEntry {
 /** Files in the archive. Empty when it cannot be read, or needs a password. */
 std::vector<ArchiveEntry> list_archive(const std::filesystem::path& archive);
 
-/** The first bytes of one file in it; fewer when it is shorter or @timeout runs out. */
+/**
+ * The first bytes of one file in it, after @skip others; fewer when it is shorter or
+ * @timeout runs out. Skipping still unpacks what is skipped.
+ */
 std::string read_archive_file(
     const std::filesystem::path& archive,
     const std::string& entry,
     std::size_t max_bytes,
-    std::chrono::milliseconds timeout);
+    std::chrono::milliseconds timeout,
+    std::uintmax_t skip = 0);
 
 /** Called a few times a second while a program runs. Return false to stop it. */
 using ProgramPoll = std::function<bool()>;

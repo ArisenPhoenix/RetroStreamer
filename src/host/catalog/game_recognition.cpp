@@ -22,6 +22,11 @@
 #include <unordered_map>
 #include <utility>
 
+#if !defined(_WIN32)
+#include <fcntl.h>
+#include <unistd.h>
+#endif
+
 namespace archstreamer {
 namespace fs = std::filesystem;
 using namespace import_util;
@@ -77,7 +82,7 @@ std::string language_from_tag(const std::string& tag) {
 
 /** "1.3.2", "v1.3.2", "Rev 2", "Special Edition" -> version text; else empty. */
 std::string version_from_tag(const std::string& tag) {
-    static const std::regex kDotted("[vV]?([0-9]+(\\.[0-9]+)+)");
+    static const std::regex kDotted("[vV]?([0-9]+(\\.[0-9]+)+(_[0-9]+)?)");
     static const std::regex kWords("rev [0-9a-z.]+|.+ edition", std::regex::icase);
     std::smatch match;
     if (std::regex_match(tag, match, kDotted)) {
@@ -201,6 +206,23 @@ std::string read_head(const fs::path& file) {
     in.read(head.data(), static_cast<std::streamsize>(head.size()));
     head.resize(static_cast<std::size_t>(std::max<std::streamsize>(in.gcount(), 0)));
     return head;
+}
+
+/** A hole in the file, as downloads leave where data has yet to arrive. */
+bool has_missing_parts(const fs::path& file) {
+#if defined(_WIN32)
+    (void)file;
+    return false;
+#else
+    const int fd = ::open(file.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return false;
+    }
+    const auto end = ::lseek(fd, 0, SEEK_END);
+    const auto hole = ::lseek(fd, 0, SEEK_HOLE);
+    ::close(fd);
+    return hole >= 0 && hole < end;
+#endif
 }
 
 std::string extension_of(const fs::path& name) {
@@ -410,7 +432,9 @@ FileResult look_at_archive(const fs::path& archive) {
     }
     if (entries.empty()) {
         result.notes.push_back(
-            find_7z() ? file_name(archive) + " could not be opened. It may be damaged, incomplete or need a password."
+            find_7z() ? file_name(archive) + (has_missing_parts(archive)
+                      ? " is incomplete: parts of it are missing. It may still be downloading."
+                      : " could not be opened. It may be damaged, incomplete or need a password.")
                       : file_name(archive) + " needs the 7z program, which is not installed.");
     }
     return result;
@@ -610,6 +634,89 @@ int game_for_addon(const Item& addon, const std::vector<Item>& games) {
     return best_score >= 0.6 || (unknown == 1 && best_score >= 0.3) ? best : -1;
 }
 
+/** The start of a cartridge's secure partition, which lists what is on it. */
+std::string read_secure_partition(const Item& item) {
+    const auto read = [&item](std::uintmax_t skip, std::size_t bytes) {
+        if (!item.member.empty()) {
+            // It can be hundreds of megabytes in, all of which have to be unpacked.
+            return read_archive_file(item.source, item.member, bytes, std::chrono::minutes(1), skip);
+        }
+        std::ifstream in(item.source, std::ios::binary);
+        in.seekg(static_cast<std::streamoff>(skip));
+        std::string out(bytes, '\0');
+        in.read(out.data(), static_cast<std::streamsize>(bytes));
+        out.resize(static_cast<std::size_t>(std::max<std::streamsize>(in.gcount(), 0)));
+        return out;
+    };
+    const auto head = read(0, 0x200);
+    if (head.size() < 0x200 || head.compare(0x100, 4, "HEAD") != 0) {
+        return {};
+    }
+    return read(number_at(head, 0x104, 4) * 0x200, kHeadBytes);
+}
+
+/** A cartridge of several games, told apart by the updates and DLC beside it. */
+struct Cartridge {
+    std::size_t game = 0;
+    /** Per game on it, what belongs to that game. */
+    std::vector<std::vector<const Item*>> addons;
+};
+
+/**
+ * The cartridges of several games among @games. What is on one is encrypted, but its file
+ * list says how many games there are, and each update says which game it is for.
+ */
+std::vector<Cartridge> find_cartridges(
+    const std::vector<Item>& games, const std::vector<Item>& addons, std::vector<std::string>& notes) {
+    std::vector<Cartridge> found;
+    const auto unnamed_switch = [](const Item& game) {
+        return is_switch_package(extension_of(game.name)) && game.facts.title_id.empty();
+    };
+    for (std::size_t i = 0; i < games.size(); ++i) {
+        const auto extension = extension_of(games[i].name);
+        const auto folder = games[i].source.parent_path();
+        // With two such games in the folder there is no telling whose the updates are.
+        if ((extension != "xci" && extension != "xcz")
+            || std::count_if(games.begin(), games.end(), [&](const Item& other) {
+                   return unnamed_switch(other) && other.source.parent_path() == folder;
+               }) != 1
+            || !unnamed_switch(games[i])) {
+            continue;
+        }
+        Cartridge cartridge{i, {}};
+        std::map<std::string, std::size_t> place;
+        for (const auto& addon : addons) {
+            const auto base = base_title_id(addon.facts.title_id);
+            const bool named = std::any_of(games.begin(), games.end(), [&](const Item& game) {
+                return !base.empty() && upper(game.facts.title_id) == base;
+            });
+            if (base.empty() || named || addon.source.parent_path() != folder) {
+                continue;
+            }
+            const auto [at, added] = place.emplace(base, cartridge.addons.size());
+            if (added) {
+                cartridge.addons.emplace_back();
+            }
+            cartridge.addons[at->second].push_back(&addon);
+        }
+        if (cartridge.addons.size() < 2) {
+            continue;
+        }
+        const auto count = games_on_cartridge(read_secure_partition(games[i]));
+        if (count < 2 || cartridge.addons.size() > count) {
+            continue;
+        }
+        if (cartridge.addons.size() < count) {
+            notes.push_back(
+                file_name(games[i].name) + " holds " + std::to_string(count) + " games, but only "
+                + std::to_string(cartridge.addons.size())
+                + " have an update or DLC beside it to tell them apart by. The others are left out.");
+        }
+        found.push_back(std::move(cartridge));
+    }
+    return found;
+}
+
 void attach_addons(
     GameImportRequest& request, std::vector<const Item*> addons, std::vector<std::string>& notes) {
     // Newest update first, so the ones after it are the ones to leave out.
@@ -771,8 +878,35 @@ GameFileFacts read_game_header(std::string_view head, std::string_view extension
     return facts;
 }
 
+std::size_t games_on_cartridge(std::string_view partition) {
+    if (partition.size() < 16 || partition.substr(0, 4) != "HFS0") {
+        return 0;
+    }
+    const auto count = number_at(partition, 4, 4);
+    const auto names = 16 + count * 0x40;
+    const auto end = names + number_at(partition, 8, 4);
+    if (count > 512 || end > partition.size()) {
+        return 0;
+    }
+    // One of these per game, update and DLC; the last two come with a ticket as well.
+    std::size_t contents = 0;
+    std::size_t tickets = 0;
+    for (std::uint64_t i = 0; i < count; ++i) {
+        const auto at = names + number_at(partition, 16 + i * 0x40 + 16, 4);
+        if (at < end) {
+            const auto name = partition.substr(at, std::min<std::uint64_t>(partition.find('\0', at), end) - at);
+            contents += name.ends_with(".cnmt.nca") ? 1 : 0;
+            tickets += name.ends_with(".tik") ? 1 : 0;
+        }
+    }
+    return contents > tickets ? contents - tickets : 0;
+}
+
 std::string incomplete_file_message(const fs::path& file) {
     const auto extension = extension_of(file);
+    if (is_archive_file(file) && has_missing_parts(file)) {
+        return "This file is incomplete: parts of it are missing. It may still be downloading.";
+    }
     if (!is_switch_package(extension)) {
         return {};
     }
@@ -884,11 +1018,41 @@ GameImportFindings recognise_games(
     for (auto& item : items) {
         (item.kind == Item::Kind::Game ? games : addons).push_back(std::move(item));
     }
+    const auto cartridges = find_cartridges(games, addons, findings.notes);
+    std::set<const Item*> on_cartridge;
+    for (const auto& cartridge : cartridges) {
+        for (const auto& files : cartridge.addons) {
+            on_cartridge.insert(files.begin(), files.end());
+        }
+    }
     std::map<int, std::vector<const Item*>> addons_of;
     for (const auto& addon : addons) {
-        addons_of[game_for_addon(addon, games)].push_back(&addon);
+        if (!on_cartridge.contains(&addon)) {
+            addons_of[game_for_addon(addon, games)].push_back(&addon);
+        }
     }
     for (std::size_t i = 0; i < games.size(); ++i) {
+        const auto cartridge = std::find_if(
+            cartridges.begin(), cartridges.end(), [i](const auto& one) { return one.game == i; });
+        if (cartridge != cartridges.end()) {
+            for (const auto& files : cartridge->addons) {
+                // The cartridge is named after the collection, the update after its game.
+                const auto update = std::find_if(files.begin(), files.end(), [](const Item* item) {
+                    return item->kind == Item::Kind::Update;
+                });
+                const auto& named = update != files.end() ? **update : *files.front();
+                auto request = request_for(games[i], options);
+                request.rom_has_several_games = true;
+                request.title_id = base_title_id(named.facts.title_id);
+                request.display_name = best_title(named);
+                request.version.clear();
+                request.language = named.parts.language.empty() ? request.language : named.parts.language;
+                request.region = named.parts.region.empty() ? request.region : named.parts.region;
+                attach_addons(request, files, findings.notes);
+                findings.games.push_back(std::move(request));
+            }
+            continue;
+        }
         auto request = request_for(games[i], options);
         attach_addons(request, addons_of[static_cast<int>(i)], findings.notes);
         findings.games.push_back(std::move(request));

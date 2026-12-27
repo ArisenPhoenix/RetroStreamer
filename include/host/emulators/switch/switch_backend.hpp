@@ -45,6 +45,8 @@ struct SwitchBackendPrepContext {
     bool uses_m3m_map = false;
     /** Optional .m3m TEXTURE_PACK path. Empty when the key is omitted. */
     std::filesystem::path texture_pack;
+    /** The ROM holds several games; title_id says which one to start. */
+    bool rom_has_several_games = false;
 };
 
 struct SwitchBackendPrepResult {

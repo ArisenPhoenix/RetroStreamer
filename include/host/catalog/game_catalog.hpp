@@ -31,6 +31,8 @@ struct HostedGame {
     std::string m3m_base;
     /** Optional TEXTURE_PACK from the .m3m. Empty when the key is omitted. */
     std::filesystem::path m3m_texture_pack;
+    /** The ROM holds several games; m3m_title_id says which one to start. */
+    bool m3m_rom_has_several_games = false;
 };
 
 class GameCatalog {

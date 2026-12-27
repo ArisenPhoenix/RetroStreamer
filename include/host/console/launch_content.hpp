@@ -18,6 +18,7 @@ struct SessionContentInfo {
     std::filesystem::path catalog_content_path;
     std::string m3m_title_id;
     std::filesystem::path m3m_texture_pack;
+    bool m3m_rom_has_several_games = false;
     std::vector<std::string> playlist_discs;
     std::string system_key;
 };
@@ -36,6 +37,8 @@ struct SwitchLaunchContent {
     bool uses_m3m_map = false;
     /** Optional texture pack from TEXTURE_PACK=. Empty when omitted. */
     std::filesystem::path texture_pack;
+    /** The ROM holds several games; title_id says which one to start. */
+    bool rom_has_several_games = false;
 };
 
 SessionContentInfo resolve_session_content_info(

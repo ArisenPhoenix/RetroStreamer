@@ -3,11 +3,17 @@
 #include "host/input/pad_plan.hpp"
 #include "host/emulators/standalone_emulator.hpp"
 
+#include <stdexcept>
+
 namespace archstreamer {
 
 SwitchBackendPrepResult YuzuBackend::prepare(
     RetroArchLaunchConfig& launch_config,
     SwitchBackendPrepContext ctx) {
+    if (ctx.rom_has_several_games) {
+        // It would start the first one, whichever was asked for.
+        throw std::runtime_error("Yuzu cannot choose a game on a cartridge that holds several. Use Ryujinx.");
+    }
     SwitchBackendPrepResult result;
     apply_common_prep(launch_config, ctx, result);
 

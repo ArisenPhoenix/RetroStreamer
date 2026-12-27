@@ -401,6 +401,50 @@ void test_dolphin_folders(const fs::path& root) {
     require(fs::exists(now / titles / "00000001"), "Wii system data stays");
 }
 
+/** A save whose name says little still finds its game, by the code on the disc. */
+void test_disc_codes(const fs::path& root) {
+    const auto add_disc = [&](const std::string& id, const std::string& system, const std::string& file,
+                              const std::string& code, std::size_t start) {
+        std::string image(start + 0x100, '\0');
+        if (start == 0x58) {
+            image.replace(0, 4, "RVZ\x01");
+        } else if (start != 0) {
+            image.replace(0, 4, "WBFS");
+            image[8] = 9;
+        }
+        image.replace(start, 4, code);
+        image.replace(start + (system == "wii" ? 0x18 : 0x1c), 4,
+                      system == "wii" ? "\x5d\x1c\x9e\xa3" : "\xc2\x33\x9f\x3d");
+        write(root / "Games" / file, image);
+        GameMetaStore meta;
+        GameMetaRecord row;
+        row.game_id = id;
+        row.system_key = system;
+        row.display_name = fs::path(file).stem().string();
+        row.content_path = (root / "Games" / file).string();
+        require(meta.upsert(row), "add " + id);
+    };
+    add_disc("gc-brawl", "gamecube", "Super Brawl Deluxe.iso", "GDDE", 0);
+    add_disc("gc-golf", "gamecube", "Golf Trip.rvz", "GEEE", 0x58);
+    add_disc("wii-sky", "wii", "Sky Islands.wbfs", "RSSE", 0x200);
+    add_disc("gc-twin-1", "gamecube", "Twin One.iso", "GTTE", 0);
+    add_disc("gc-twin-2", "gamecube", "Twin Two.iso", "GTTE", 0);
+    record_live_user_games({{"dan", "gc-brawl", "gamecube"}});
+
+    const auto folder = root / "saves" / "dan" / "saves" / "User";
+    const auto card = folder / "GC" / "USA" / "Card A";
+    write(card / "01-GDDE-Brawl.gci", gci("GDDE", "Brawl0110290334"));
+    write(card / "01-GEEE-x.gci", gci("GEEE", "x"));
+    write(card / "01-GTTE-Mystery.gci", gci("GTTE", "Mystery"));
+    write(folder / "Wii" / "title" / "00010000" / "52535345" / "data" / "save.bin", "abc");
+    require_listed(listed(root / "saves", "dan"),
+                   {"dan gamecube:gci:GDDE = GameCube / Super Brawl Deluxe / 64 / gc-brawl",
+                    "dan gamecube:gci:GEEE = GameCube / Golf Trip / 64 / gc-golf",
+                    "dan gamecube:gci:GTTE = GameCube / Mystery / 64 / ",
+                    "dan wii:title:00010000/52535345 = Wii / Sky Islands / 3 / wii-sky"},
+                   "each game once, under its own name");
+}
+
 /** States have two endings, and names can differ in capitals only. */
 void test_renaming_files(const fs::path& root) {
     const saves::SaveUser user{"anna", root};
@@ -464,6 +508,7 @@ int main() {
         test_sav_from_elsewhere(root / "sav");
         test_renaming_files(root / "files");
         test_dolphin_folders(root / "dolphin");
+        test_disc_codes(root / "discs");
         std::cout << "save manager tests passed\n";
     } catch (const std::exception& error) {
         std::cerr << "FAILED: " << error.what() << '\n';

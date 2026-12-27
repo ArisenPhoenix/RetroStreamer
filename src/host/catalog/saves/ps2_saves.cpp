@@ -1,10 +1,12 @@
-#include "host/catalog/saves/save_format.hpp"
+#include "host/catalog/saves/save_helpers.hpp"
+#include "host/catalog/saves/save_store.hpp"
 
 #include "host/catalog/game_meta_store.hpp"
 #include "host/catalog/save_manager.hpp"
 #include "host/emulators/ps2_memcard.hpp"
 
 #include <optional>
+#include <stdexcept>
 #include <system_error>
 #include <utility>
 
@@ -18,19 +20,54 @@ std::vector<std::filesystem::path> ps2_memcard_paths(const std::filesystem::path
     return {cards_dir / "Mcd001.ps2", cards_dir / "Mcd002.ps2"};
 }
 
-void append_ps2_entries(
+/**
+ * PCSX2 keeps every game of a user on the same two memory cards. A game is
+ * "id:<catalog id>" and listed once it was played; its size is what it uses there.
+ */
+class Ps2Saves final : public SaveStore {
+public:
+    std::string_view kind() const override { return "ps2"; }
+    void list(
+        std::vector<SaveGameEntry>& out,
+        const SaveUser& user,
+        const SaveNameHints& hints,
+        GameMetaStore* meta) const override;
+
+    /** No file is one game's alone, and nothing on a card has our name for the game. */
+    std::vector<std::filesystem::path> find(const SaveUser&, const std::string&) const override {
+        return {};
+    }
+
+    /** Only takes the game off the list: its save stays on the card with the others. */
+    void remove(const SaveUser& user, const std::string& key) const override {
+        if (key.rfind("id:", 0) != 0) {
+            throw std::runtime_error("invalid ps2 game key");
+        }
+        forget_played_game(user.name, key.substr(3));
+    }
+
+    /** This does delete the saves, cards and all. */
+    void clear_system(const SaveUser& user) const override {
+        forget_played_system(user.name, "ps2");
+        const auto cards = user.directory / "pcsx2" / "memcards";
+        remove_path_best_effort(cards);
+        std::error_code ec;
+        std::filesystem::create_directories(cards, ec);
+    }
+};
+
+void Ps2Saves::list(
     std::vector<SaveGameEntry>& out,
-    const std::string& username,
-    const std::filesystem::path& user_dir,
+    const SaveUser& user,
     const SaveNameHints&,
-    GameMetaStore* meta) {
+    GameMetaStore* meta) const {
     if (meta == nullptr || !meta->ready()) {
         return;
     }
 
     std::vector<Ps2MemcardUsage> cards;
     std::uint64_t capacity = 0;
-    for (const auto& card_path : ps2_memcard_paths(user_dir)) {
+    for (const auto& card_path : ps2_memcard_paths(user.directory)) {
         if (auto usage = read_ps2_memcard_usage(card_path)) {
             capacity += usage->capacity_bytes;
             cards.push_back(std::move(*usage));
@@ -49,7 +86,7 @@ void append_ps2_entries(
         return {};
     };
 
-    for (const auto& played : meta->list_user_games(username, "ps2")) {
+    for (const auto& played : meta->list_user_games(user.name, "ps2")) {
         std::string display = played.game_id;
         std::string content_stem;
         std::string serial;
@@ -73,7 +110,7 @@ void append_ps2_entries(
         }
 
         SaveGameEntry entry{
-            username,
+            user.name,
             "ps2",
             save_system_label("ps2"),
             ps2_meta_game_key(played.game_id),
@@ -87,50 +124,12 @@ void append_ps2_entries(
     }
 }
 
-void delete_ps2_game(
-    const std::string& username,
-    const std::filesystem::path& user_dir,
-    const std::string& rest) {
-    // Meta-backed association: ps2:id:<catalog_game_id>
-    if (rest.rfind("id:", 0) == 0) {
-        forget_played_game(username, rest.substr(3));
-        return;
-    }
-    // Legacy memcard filename cleanup (no longer listed, but still removable).
-    const auto cards = user_dir / "pcsx2" / "memcards";
-    remove_path_best_effort(cards / rest);
-    std::error_code ec;
-    if (std::filesystem::is_directory(cards, ec)) {
-        const auto prefix = rest + ".";
-        for (const auto& entry : std::filesystem::directory_iterator(cards, ec)) {
-            if (!entry.is_regular_file(ec)) {
-                continue;
-            }
-            const auto name = entry.path().filename().string();
-            if (name.rfind(prefix, 0) == 0) {
-                remove_path_best_effort(entry.path());
-            }
-        }
-    }
-}
-
-void clear_ps2_saves(
-    const std::string& username,
-    const std::filesystem::path& user_dir) {
-    forget_played_system(username, "ps2");
-    remove_path_best_effort(user_dir / "pcsx2" / "memcards");
-    std::error_code ec;
-    std::filesystem::create_directories(user_dir / "pcsx2" / "memcards", ec);
-}
-
 } // namespace
 
-const SaveFormat kPs2Saves{
-    "ps2",
-    append_ps2_entries,
-    delete_ps2_game,
-    clear_ps2_saves,
-};
+const SaveStore& ps2_saves() {
+    static const Ps2Saves store;
+    return store;
+}
 
 } // namespace archstreamer::saves
 

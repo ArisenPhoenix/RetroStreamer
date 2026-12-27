@@ -4,7 +4,7 @@
 #include "host/catalog/game_catalog_scanner.hpp"
 #include "host/catalog/game_meta_store.hpp"
 #include "host/catalog/save_users.hpp"
-#include "host/catalog/saves/save_format.hpp"
+#include "host/catalog/saves/save_helpers.hpp"
 #include "host/emulators/switch/switch_title_id.hpp"
 
 #include <nlohmann/json.hpp>

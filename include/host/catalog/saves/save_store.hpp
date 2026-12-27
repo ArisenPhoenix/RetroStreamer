@@ -91,6 +91,7 @@ const std::vector<const SaveStore*>& save_stores();
 const SaveStore* find_save_store(std::string_view kind);
 
 const SaveStore& switch_saves();
+const SaveStore& ps2_saves();
 const SaveStore& gamecube_saves();
 const SaveStore& wii_saves();
 const SaveStore& file_saves();

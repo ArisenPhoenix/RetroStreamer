@@ -1,6 +1,6 @@
 #include "host/catalog/saves/dolphin_saves.hpp"
 
-#include "host/catalog/saves/save_format.hpp"
+#include "host/catalog/saves/save_helpers.hpp"
 
 #include "host/catalog/game_meta_store.hpp"
 

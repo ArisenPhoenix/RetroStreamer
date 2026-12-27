@@ -569,7 +569,7 @@ if(ARCHSTREAMER_BUILD_HOST)
         src/host/catalog/saves/file_saves.cpp
         src/host/catalog/saves/gamecube_saves.cpp
         src/host/catalog/saves/ps2_saves.cpp
-        src/host/catalog/saves/save_format.cpp
+        src/host/catalog/saves/save_helpers.cpp
         src/host/catalog/saves/save_store.cpp
         src/host/catalog/saves/save_tree.cpp
         src/host/catalog/saves/switch_live_saves.cpp

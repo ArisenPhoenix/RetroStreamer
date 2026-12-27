@@ -231,7 +231,7 @@ void test_deleting_one_game(const fs::path& root) {
     drop("ps2:id:ps2-racer");
     require(fs::exists(user / "pcsx2" / "memcards" / "Mcd001.ps2"), "the shared card stays");
 
-    for (const char* key : {"", "switch", "switch:", "gamecube:x", "wii:x", "disk:x"}) {
+    for (const char* key : {"", "switch", "switch:", "gamecube:x", "wii:x", "ps2:Mcd001", "ps2:..", "disk:x"}) {
         require_refused([&] { delete_save_game(root, "anna", key); }, key);
     }
     require_refused([&] { delete_save_game(root, "template", "file:x.srm"); }, "template");

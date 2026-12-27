@@ -1,55 +1,11 @@
 #include "host/catalog/saves/save_store.hpp"
 
-#include "host/catalog/saves/save_format.hpp"
+#include "host/catalog/saves/save_helpers.hpp"
 
 #include <stdexcept>
 #include <system_error>
 
 namespace archstreamer::saves {
-namespace {
-
-/** Stands in for the ways that are still a SaveFormat. */
-class FormatStore final : public SaveStore {
-public:
-    explicit FormatStore(const SaveFormat& format) : format_(format) {}
-
-    std::string_view kind() const override { return format_.kind; }
-
-    void list(
-        std::vector<SaveGameEntry>& out,
-        const SaveUser& user,
-        const SaveNameHints& hints,
-        GameMetaStore* meta) const override {
-        format_.list(out, user.name, user.directory, hints, meta);
-    }
-
-    /** Not known yet, so a renamed game leaves these saves as they are. */
-    std::vector<std::filesystem::path> find(const SaveUser&, const std::string&) const override {
-        return {};
-    }
-
-    void remove(const SaveUser& user, const std::string& key) const override {
-        format_.delete_game(user.name, user.directory, key);
-    }
-
-    void clear_system(const SaveUser& user) const override {
-        if (format_.clear_system != nullptr) {
-            format_.clear_system(user.name, user.directory);
-        }
-    }
-
-    void learn_titles(const std::filesystem::path& save_root) const override {
-        if (format_.learn_titles != nullptr) {
-            format_.learn_titles(save_root);
-        }
-    }
-
-private:
-    const SaveFormat& format_;
-};
-
-} // namespace
-
 void SaveStore::remove(const SaveUser& user, const std::string& key) const {
     for (const auto& path : find(user, key)) {
         remove_path_best_effort(path);
@@ -83,8 +39,8 @@ void SaveStore::rename(
 }
 
 const std::vector<const SaveStore*>& save_stores() {
-    static const FormatStore ps2{kPs2Saves};
-    static const std::vector<const SaveStore*> stores{&switch_saves(), &ps2, &gamecube_saves(), &wii_saves(), &file_saves()};
+    static const std::vector<const SaveStore*> stores{
+        &switch_saves(), &ps2_saves(), &gamecube_saves(), &wii_saves(), &file_saves()};
     return stores;
 }
 

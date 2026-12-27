@@ -3,7 +3,7 @@
 
 #include "common/dlc_paths.hpp"
 #include "common/m3m_playlist.hpp"
-#include "host/catalog/saves/save_format.hpp"
+#include "host/catalog/saves/save_helpers.hpp"
 #include "host/emulators/switch/switch_title_id.hpp"
 
 #include <cstdint>

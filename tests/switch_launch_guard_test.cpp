@@ -2,12 +2,15 @@
 // and the session sat on a frozen frame until the client gave up. Now the host
 // refuses .nsz up front (repoint the .m3m at a decompressed .nsp) and a startup
 // watchdog ends any launch that never reaches loading the game.
+#include "common/dlc_paths.hpp"
 #include "common/m3m_playlist.hpp"
 #include "host/emulators/switch/switch_content_format.hpp"
 #include "host/emulators/switch/switch_fs.hpp"
 #include "host/emulators/switch/ryujinx_startup_watchdog.hpp"
+#include "host/emulators/switch/ryujinx_title_updates.hpp"
 
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -185,6 +188,21 @@ void test_key_sync(const fs::path& root) {
     check(!switch_sync_key_files(managed, profile), "no change when identical");
 }
 
+// Regression: an update named "Saga, The - …" was not found for "The Saga - … (1.4)".
+void test_update_of_another_name(const fs::path& root) {
+    ::setenv("ARCHSTREAMER_DLC_ROOT", (root / "dlc").c_str(), 1);
+    ::setenv("ARCHSTREAMER_SWITCH_UPDATES", (root / "updates").c_str(), 1);
+    SaveProfile profile;
+    profile.user_directory = root / "user";
+    const std::string update = "Saga, The - Second Part [0100abcd12340800][v1.4][UPD].nsp";
+    write(switch_dlc_game_directory("sha256:saga") / update, "not a real update");
+    ensure_ryujinx_catalog_addons(
+        profile, root / "Ryujinx", "sha256:saga", "The Saga - Second Part (1.4)", "0100abcd12340000");
+    check(read(root / "Ryujinx" / "games" / "0100abcd12340000" / "updates.json").find(update)
+              != std::string::npos,
+          "an update in the game's folder is used whatever its name");
+}
+
 } // namespace
 
 int main() {
@@ -197,6 +215,7 @@ int main() {
     test_watchdog(root / "watchdog");
     test_compressed_content(root / "content");
     test_key_sync(root / "keys");
+    test_update_of_another_name(root / "addons");
 
     fs::remove_all(root);
     if (failures != 0) {

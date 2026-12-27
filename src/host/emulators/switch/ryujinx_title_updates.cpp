@@ -366,13 +366,14 @@ bool manifest_lists_nsps(const std::filesystem::path& manifest_path) {
 std::vector<std::string> seed_nsp_names_for_stem(
     const std::filesystem::path& addon_dir,
     std::string_view content_stem) {
+    // Everything in the game's own folder is for this game, whatever it is called.
+    auto names = list_nsp_basenames_in_dir(addon_dir, {});
+    if (!names.empty()) {
+        return names;
+    }
     const auto base = base_name_for_matching(content_stem);
     if (base.empty()) {
         return {};
-    }
-    auto names = list_nsp_basenames_in_dir(addon_dir, base);
-    if (!names.empty()) {
-        return names;
     }
     return list_nsp_basenames_in_dir(legacy_switch_updates_directory(), base);
 }
@@ -533,10 +534,7 @@ void ensure_manifest(
     auto names = seed_nsp_names_for_stem(addon_dir, match_key);
     migrate_nsps_into_addon_dir(addon_dir, names);
     // Re-list after migration so manifest only stores basenames in the game folder.
-    names = list_nsp_basenames_in_dir(addon_dir, base_name_for_matching(match_key));
-    if (names.empty()) {
-        names = seed_nsp_names_for_stem(addon_dir, match_key);
-    }
+    names = list_nsp_basenames_in_dir(addon_dir, {});
 
     nlohmann::json doc;
     doc["game_id"] = std::string(game_id);

@@ -170,6 +170,9 @@ each, all naming the same ROM, which is stored once. `ROM_HAS_SEVERAL_GAMES=1` i
 `.m3m` makes the host pass `TITLE_ID` to Ryujinx, which starts the first game otherwise.
 Yuzu cannot choose, so there the launch is refused.
 
+A "<game> - … Transfer Tool" beside its game is left out: it has a title id of its own, but
+only moves saves between consoles. Choosing the file itself still offers it.
+
 An archive with holes in it (a download that is still running) is refused as incomplete.
 
 `GameImportContext::plan` (`game_import.hpp`) checks the cards without writing anything;

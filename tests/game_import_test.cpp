@@ -357,8 +357,15 @@ void test_folder(const Fixture& f) {
     write(folder / "notes.html", "x");
     write(folder / "deeper" / "Hidden.gba", "not looked at");
 
+    const auto tool = folder / "Tale - Island Transfer Tool (World) (eShop).nsp";
+    write(tool, nsp("0100eeeeaaaa0000"));
+
     const auto found = recognise_games({folder}, f.options);
     require(found.games.size() == 1, "one game in the folder");
+    require(std::any_of(found.notes.begin(), found.notes.end(), [](const auto& note) {
+        return note.find("Transfer Tool") != std::string::npos;
+    }), "the tool that is left out is mentioned");
+    require(f.suggest(tool).title_id == "0100EEEEAAAA0000", "chosen by itself it is offered");
     const auto& request = found.games.front();
     require(request.display_name == "Tale" && request.version == "1.10.0" && request.region == "world",
             "newest update sets the version: " + request.version);

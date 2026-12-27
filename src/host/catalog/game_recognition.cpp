@@ -634,6 +634,18 @@ int game_for_addon(const Item& addon, const std::vector<Item>& games) {
     return best_score >= 0.6 || (unknown == 1 && best_score >= 0.3) ? best : -1;
 }
 
+/**
+ * "Game - Island Transfer Tool" beside "Game": a program of its own, so its title id says
+ * game, but it only moves saves between consoles.
+ */
+bool is_transfer_tool(const Item& item, const std::vector<Item>& games) {
+    const auto title = lower_string(best_title(item));
+    return is_switch_package(extension_of(item.name)) && title.ends_with(" transfer tool")
+        && std::any_of(games.begin(), games.end(), [&](const Item& game) {
+               return &game != &item && title.starts_with(lower_string(best_title(game)) + " - ");
+           });
+}
+
 /** The start of a cartridge's secure partition, which lists what is on it. */
 std::string read_secure_partition(const Item& item) {
     const auto read = [&item](std::uintmax_t skip, std::size_t bytes) {
@@ -1018,6 +1030,17 @@ GameImportFindings recognise_games(
     for (auto& item : items) {
         (item.kind == Item::Kind::Game ? games : addons).push_back(std::move(item));
     }
+    std::vector<Item> kept;
+    for (const auto& game : games) {
+        if (is_transfer_tool(game, games)) {
+            findings.notes.push_back(
+                "Left out " + file_name(game.name) + ": it is a tool for moving saves between consoles, "
+                "not a game. Choose the file itself to register it anyway.");
+        } else {
+            kept.push_back(game);
+        }
+    }
+    games = std::move(kept);
     const auto cartridges = find_cartridges(games, addons, findings.notes);
     std::set<const Item*> on_cartridge;
     for (const auto& cartridge : cartridges) {

@@ -182,6 +182,12 @@ Sdl2ControllerBackend::Sdl2ControllerBackend() {
     // answer, and Linux waits 5 seconds each time. The kernel's driver is not affected.
     // SDL_JOYSTICK_HIDAPI_PS4=1 in the environment still brings SDL's driver back.
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS4, "0");
+#elif defined(_WIN32)
+    // RawInput delivers sticks and buttons as window messages, and the thread that
+    // initializes SDL here does not process any: only the triggers, which SDL polls
+    // through XInput, would work. Without RawInput, SDL reads the whole pad by polling.
+    // SDL_JOYSTICK_RAWINPUT=1 in the environment still turns it on.
+    SDL_SetHint(SDL_HINT_JOYSTICK_RAWINPUT, "0");
 #endif
     std::lock_guard lock(sdl_lifetime_mutex());
     if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) {

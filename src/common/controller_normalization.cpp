@@ -1,5 +1,7 @@
 #include "common/controller_normalization.hpp"
 
+#include <cmath>
+
 namespace archstreamer {
 
 std::int16_t normalize_axis(std::int16_t value, std::int16_t deadzone) {
@@ -8,6 +10,25 @@ std::int16_t normalize_axis(std::int16_t value, std::int16_t deadzone) {
     }
 
     return value;
+}
+
+StickValue normalize_stick(std::int16_t x, std::int16_t y, std::int16_t deadzone) {
+    const double fx = std::max(static_cast<int>(x), -static_cast<int>(ControllerAxisMax)) /
+                      static_cast<double>(ControllerAxisMax);
+    const double fy = std::max(static_cast<int>(y), -static_cast<int>(ControllerAxisMax)) /
+                      static_cast<double>(ControllerAxisMax);
+    const double dz = static_cast<double>(deadzone) / ControllerAxisMax;
+    const double magnitude = std::hypot(fx, fy);
+    if (magnitude <= dz || dz >= 1.0) {
+        return {};
+    }
+    const double scaled = std::min(1.0, (magnitude - dz) / (1.0 - dz));
+    const double factor = scaled / magnitude;
+    const auto to_axis = [&](double v) {
+        const long out = std::lround(v * factor * ControllerAxisMax);
+        return static_cast<std::int16_t>(std::clamp<long>(out, -ControllerAxisMax, ControllerAxisMax));
+    };
+    return {to_axis(fx), to_axis(fy)};
 }
 
 std::uint16_t normalize_trigger(std::int16_t value, std::int16_t deadzone) {

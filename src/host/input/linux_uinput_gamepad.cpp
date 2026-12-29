@@ -3,6 +3,7 @@
 
 #include <cerrno>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <stdexcept>
@@ -144,10 +145,10 @@ void LinuxUinputGamepadBus::plug(RetroArchPort port) {
         device.id.product = identity.product_id;
         device.id.version = identity.version;
 
-        setup_abs(device, ABS_X, -32768, 32767, 8000);
-        setup_abs(device, ABS_Y, -32768, 32767, 8000);
-        setup_abs(device, ABS_RX, -32768, 32767, 8000);
-        setup_abs(device, ABS_RY, -32768, 32767, 8000);
+        setup_abs(device, ABS_X, -32768, 32767);
+        setup_abs(device, ABS_Y, -32768, 32767);
+        setup_abs(device, ABS_RX, -32768, 32767);
+        setup_abs(device, ABS_RY, -32768, 32767);
         setup_abs(device, ABS_Z, 0, 65535);
         setup_abs(device, ABS_RZ, 0, 65535);
 
@@ -205,6 +206,20 @@ void LinuxUinputGamepadBus::update(RetroArchPort port, const ControllerState& st
             dirty = true;
         }
     };
+
+    // ARCHSTREAMER_LOG_STICKS=1: one line per stick change, as written to the virtual pad.
+    static const bool log_sticks = [] {
+        const char* v = std::getenv("ARCHSTREAMER_LOG_STICKS");
+        return v != nullptr && *v != '\0' && *v != '0';
+    }();
+    if (log_sticks && (first || state.left_x != prev.left_x || state.left_y != prev.left_y ||
+                       state.right_x != prev.right_x || state.right_y != prev.right_y)) {
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        std::cerr << "[sticks " << ms << "ms port " << static_cast<int>(port) << "] L "
+                  << state.left_x << ',' << state.left_y << "  R "
+                  << state.right_x << ',' << state.right_y << '\n';
+    }
 
     emit_abs_if_changed(ABS_X, state.left_x, prev.left_x);
     emit_abs_if_changed(ABS_Y, state.left_y, prev.left_y);

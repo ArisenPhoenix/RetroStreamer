@@ -581,10 +581,14 @@ std::optional<ControllerState> Sdl2ControllerBackend::poll(LocalPlayerIndex loca
     ControllerState state;
     state.sequence = next_sequence_++;
     state.timestamp_us = steady_timestamp_us();
-    state.left_x = normalize_axis(SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTX));
-    state.left_y = normalize_axis(SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTY));
-    state.right_x = normalize_axis(SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_RIGHTX));
-    state.right_y = normalize_axis(SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_RIGHTY));
+    const auto left = normalize_stick(SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTX),
+                                      SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTY));
+    const auto right = normalize_stick(SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_RIGHTX),
+                                       SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_RIGHTY));
+    state.left_x = left.x;
+    state.left_y = left.y;
+    state.right_x = right.x;
+    state.right_y = right.y;
     state.left_trigger = normalize_trigger(SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_TRIGGERLEFT));
     state.right_trigger = normalize_trigger(SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_TRIGGERRIGHT));
 

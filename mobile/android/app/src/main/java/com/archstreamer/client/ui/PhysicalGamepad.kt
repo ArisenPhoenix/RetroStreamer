@@ -5,6 +5,8 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import com.archstreamer.client.protocol.ControllerState
 import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -179,16 +181,20 @@ class PhysicalGamepadTracker(
         val zIsTrigger = isTriggerShaped(motionRange(device, MotionEvent.AXIS_Z, sources))
         val rzIsTrigger = isTriggerShaped(motionRange(device, MotionEvent.AXIS_RZ, sources))
 
-        leftX = axisToShort(event.getAxisValue(MotionEvent.AXIS_X))
-        leftY = axisToShort(event.getAxisValue(MotionEvent.AXIS_Y))
-        rightX = axisToShort(
+        val (lx, ly) = stickToShorts(
+            event.getAxisValue(MotionEvent.AXIS_X),
+            event.getAxisValue(MotionEvent.AXIS_Y),
+        )
+        leftX = lx
+        leftY = ly
+        val (rx, ry) = stickToShorts(
             if (zIsTrigger) event.getAxisValue(MotionEvent.AXIS_RX)
             else firstAxis(event, MotionEvent.AXIS_Z, MotionEvent.AXIS_RX),
-        )
-        rightY = axisToShort(
             if (rzIsTrigger) event.getAxisValue(MotionEvent.AXIS_RY)
             else firstAxis(event, MotionEvent.AXIS_RZ, MotionEvent.AXIS_RY),
         )
+        rightX = rx
+        rightY = ry
 
         leftTriggerAxis = strongestTrigger(
             event,
@@ -404,7 +410,8 @@ class PhysicalGamepadTracker(
     }
 
     companion object {
-        private const val DEADZONE = 0.18f
+        /** Radius of the dead circle (about 12%); matches the desktop client. */
+        private const val DEADZONE = 0.12f
         /**
          * L2/R2 remapped to FF: DualSense analog rest noise sits above 0.1 and was
          * flickering hold-FF (F1 VSync desync → stuck Custom@200%).
@@ -441,11 +448,19 @@ class PhysicalGamepadTracker(
             return (axis.coerceIn(0f, 1f) * 0xFFFF).roundToInt().coerceIn(0, 0xFFFF)
         }
 
-        private fun axisToShort(value: Float): Short {
-            val v = if (abs(value) < DEADZONE) 0f else value.coerceIn(-1f, 1f)
-            return (v * Short.MAX_VALUE).roundToInt()
-                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+        /**
+         * One stick as a pair: nothing inside the dead circle, then the magnitude is
+         * rescaled from 0 at its edge to 1 at the rim, direction kept. Gating each axis
+         * alone snaps a slight diagonal to one direction.
+         */
+        private fun stickToShorts(x: Float, y: Float): Pair<Short, Short> {
+            val magnitude = hypot(x, y)
+            if (magnitude <= DEADZONE) return Pair(0.toShort(), 0.toShort())
+            val factor = min(1f, (magnitude - DEADZONE) / (1f - DEADZONE)) / magnitude
+            fun conv(v: Float): Short = (v * factor * Short.MAX_VALUE).roundToInt()
+                .coerceIn(-Short.MAX_VALUE.toInt(), Short.MAX_VALUE.toInt())
                 .toShort()
+            return Pair(conv(x), conv(y))
         }
 
         private fun firstAxis(event: MotionEvent, primary: Int, fallback: Int): Float {

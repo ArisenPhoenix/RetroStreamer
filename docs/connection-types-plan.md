@@ -1,7 +1,7 @@
 # Connection types plan
 
-Status: design agreed 2026-12-31. Phases 1 and 2, Android, are built on the
-`vpn` branch. Phase 3, the desktop, is written there too, and not yet tried on Windows.
+Status: design agreed 2026-12-31. Phases 1 and 2, Android, are built.
+Phase 3, the desktop, is written too, and not yet tried on Windows.
 
 ## Goal
 

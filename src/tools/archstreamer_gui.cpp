@@ -11,6 +11,7 @@
 #include <QIcon>
 #include <QKeyEvent>
 #include <QPixmap>
+#include <QProcess>
 #include <QTimer>
 
 #include <iostream>
@@ -37,6 +38,26 @@ QIcon archstreamer_app_icon() {
         }
     }
     return {};
+}
+
+/**
+ * Wayland shows the icon of the launcher, not of the window. Builds that were updated in
+ * place, and accounts that never ran an installer, may have a launcher without one.
+ */
+void repair_linux_launcher() {
+#ifdef __linux__
+    const auto program = QCoreApplication::applicationFilePath();
+    const auto script = QDir(QCoreApplication::applicationDirPath())
+                            .absoluteFilePath(QStringLiteral("../deploy/install_user_branding.py"));
+    if (!QFile::exists(QStringLiteral("/.flatpak-info")) && QFile::exists(script)) {
+        QProcess repair;
+        repair.setProgram(QStringLiteral("python3"));
+        repair.setArguments({QStringLiteral("-B"), script, QStringLiteral("--repair"), program});
+        repair.setStandardOutputFile(QProcess::nullDevice());
+        repair.setStandardErrorFile(QProcess::nullDevice());
+        repair.startDetached();
+    }
+#endif
 }
 
 class RemotedKeyboardEventFilter final : public QObject {
@@ -103,6 +124,7 @@ int main(int argc, char** argv) {
     app.setOrganizationName(QStringLiteral("ArchStreamer"));
     // Wayland/GNOME ignore setWindowIcon and resolve the mark via the desktop file.
     app.setDesktopFileName(QStringLiteral("io.github.ArisenPhoenix.ArchStreamer"));
+    repair_linux_launcher();
     const QIcon app_icon = archstreamer_app_icon();
     app.setWindowIcon(app_icon);
     RemotedKeyboardEventFilter keyboard_filter;

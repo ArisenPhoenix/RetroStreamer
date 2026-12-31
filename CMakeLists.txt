@@ -278,6 +278,10 @@ if(ARCHSTREAMER_BUILD_TESTS)
     if(Python3_Interpreter_FOUND)
         add_test(NAME library_layers
             COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_layers.py)
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            add_test(NAME linux_launcher
+                COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/linux_launcher_test.py)
+        endif()
     endif()
 endif()
 

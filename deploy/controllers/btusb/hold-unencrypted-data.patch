@@ -1,0 +1,101 @@
+--- a/drivers/bluetooth/btusb.c
++++ b/drivers/bluetooth/btusb.c
+@@ -25,6 +25,8 @@
+ #include <net/bluetooth/hci_core.h>
+ #include <net/bluetooth/hci_drv.h>
+ 
++#include <net/bluetooth/l2cap.h>
++
+ #include "btintel.h"
+ #include "btbcm.h"
+ #include "btrtl.h"
+@@ -1244,12 +1246,23 @@
+ 
+ static int btusb_recv_event(struct btusb_data *data, struct sk_buff *skb)
+ {
+-	if (data->intr_interval) {
+-		/* Trigger dequeue immediately if an event is received */
++	bool encrypt = skb->len && skb->data[0] == HCI_EV_ENCRYPT_CHANGE;
++	/* Deliver the event before the ACL data that waits for it */
++	int err = data->recv_event(data->hdev, skb);
++
++	if (!data->intr_interval)
++		return err;
++
++	/* Once encrypted, the core still asks for the key size, and refuses
++	 * connections until it knows it.
++	 */
++	if (encrypt)
++		mod_delayed_work(system_percpu_wq, &data->rx_work,
++				 msecs_to_jiffies(10));
++	else
+ 		schedule_delayed_work(&data->rx_work, 0);
+-	}
+ 
+-	return data->recv_event(data->hdev, skb);
++	return err;
+ }
+ 
+ static int btusb_recv_intr(struct btusb_data *data, void *buffer, int count)
+@@ -1320,16 +1333,60 @@
+ 	return err;
+ }
+ 
++/* A device that reconnects asks for its first L2CAP channel right after the
++ * link is encrypted. Events and ACL data use different USB endpoints, so that
++ * request can overtake the Encryption Change event, by 58 ms on an AX210,
++ * and is then refused as unencrypted. Let it wait for the event.
++ */
++static unsigned int unencrypted_hold_ms = 250;
++module_param(unencrypted_hold_ms, uint, 0644);
++MODULE_PARM_DESC(unencrypted_hold_ms, "How long a connection request waits for the link to be encrypted");
++
++static bool btusb_awaits_encryption(struct btusb_data *data, struct sk_buff *skb)
++{
++	const struct {
++		struct hci_acl_hdr acl;
++		struct l2cap_hdr l2cap;
++		struct l2cap_cmd_hdr cmd;
++		struct l2cap_conn_req req;
++	} __packed *pkt = (void *)skb->data;
++	struct hci_conn *conn;
++	bool waits;
++
++	if (skb->len < sizeof(*pkt) ||
++	    hci_flags(__le16_to_cpu(pkt->acl.handle)) == ACL_CONT ||
++	    pkt->l2cap.cid != cpu_to_le16(L2CAP_CID_SIGNALING) ||
++	    pkt->cmd.code != L2CAP_CONN_REQ ||
++	    pkt->req.psm == cpu_to_le16(L2CAP_PSM_SDP))
++		return false;
++
++	rcu_read_lock();
++	conn = hci_conn_hash_lookup_handle(data->hdev,
++					   hci_handle(__le16_to_cpu(pkt->acl.handle)));
++	waits = conn && conn->type == ACL_LINK &&
++		!test_bit(HCI_CONN_ENCRYPT, &conn->flags);
++	rcu_read_unlock();
++
++	return waits;
++}
++
+ static int btusb_recv_acl(struct btusb_data *data, struct sk_buff *skb)
+ {
++	bool waits;
++
+ 	/* Only queue ACL packet if intr_interval is set as it means
+ 	 * force_poll_sync has been enabled.
+ 	 */
+ 	if (!data->intr_interval)
+ 		return data->recv_acl(data->hdev, skb);
+ 
++	waits = btusb_awaits_encryption(data, skb);
+ 	skb_queue_tail(&data->acl_q, skb);
+-	schedule_delayed_work(&data->rx_work, data->intr_interval);
++	if (waits)
++		mod_delayed_work(system_percpu_wq, &data->rx_work,
++				 msecs_to_jiffies(min(unencrypted_hold_ms, 500U)));
++	else
++		schedule_delayed_work(&data->rx_work, data->intr_interval);
+ 
+ 	return 0;
+ }

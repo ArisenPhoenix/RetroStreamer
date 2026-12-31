@@ -492,6 +492,8 @@ struct ClientAppCallbacks {
     std::shared_ptr<EmulatorControlBridge> emulator_control;
     std::shared_ptr<MediaResyncBridge> media_resync;
     std::shared_ptr<MediaVideoCutoverBridge> video_cutover;
+    /** True when stopping should not tell the host, so it keeps the seat for a rejoin. */
+    std::shared_ptr<std::atomic<bool>> keep_seat;
 };
 
 struct ClientRunResult {

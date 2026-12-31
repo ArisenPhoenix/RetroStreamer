@@ -3,7 +3,8 @@ project(archstreamer_ds_touch LANGUAGES CXX)
 
 add_library(archstreamer_ds_touch SHARED
     ds_touch_jni.cpp
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../../src/common/pairing.cpp")
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../../src/common/pairing.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../../src/common/uri_query.cpp")
 
 # ArchStreamer/include (six levels up from app/src/main/cpp).
 target_include_directories(archstreamer_ds_touch PRIVATE

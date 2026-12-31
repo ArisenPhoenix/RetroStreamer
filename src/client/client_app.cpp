@@ -1098,7 +1098,8 @@ ClientRunResult ClientApp::join_session(
 
     // Tell the host this was intentional (Stop / video close). Unexpected TCP drops
     // omit this packet so the host keeps seats for the reconnect window.
-    if (!result.host_disconnected && result.client_id.has_value()) {
+    const bool keep_seat = callbacks.keep_seat && callbacks.keep_seat->load();
+    if (!result.host_disconnected && result.client_id.has_value() && !keep_seat) {
         const bool host_ended_session =
             result.ended_reason.has_value() &&
             *result.ended_reason != "video window closed";

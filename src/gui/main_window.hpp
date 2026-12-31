@@ -1,6 +1,7 @@
 #pragma once
 
 #include "client/client_app.hpp"
+#include "client/host_connection.hpp"
 #include "client/game_filter.hpp"
 #include "common/discovery.hpp"
 #include "common/game_assets.hpp"
@@ -32,6 +33,7 @@
 class QAction;
 class QCheckBox;
 class QComboBox;
+class QFormLayout;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -234,9 +236,23 @@ private:
     void start_client_host_auto_pick();
     void stop_client_host_auto_pick();
     void connect_client();
-    void start_client();
+    /** @p rejoin takes back the seat the host still holds after a connection switch. */
+    void start_client(bool rejoin = false);
     void stop_client();
     void stop_client_connect();
+    QWidget* build_connection_box(QWidget* page);
+    HostRoute client_route() const;
+    void connection_changed();
+    /** @p problem empty: show what the current choice means instead. */
+    void show_connection_status(const QString& problem);
+    void refresh_connection_rows();
+    void store_wstunnel_secret();
+    void paste_connection_link();
+    void load_connection_settings(QSettings& settings);
+    void save_connection_settings(QSettings& settings) const;
+    HostConnection::Status connection_status_callback();
+    void switch_client_connection();
+    void stop_client_switch();
     void show_pair_receive_qr();
     void close_pair_receive_qr(const QString& status = {});
     void send_pair_forms_from_qr();
@@ -317,6 +333,27 @@ private:
      * Not persisted — Host / Alt IP fields remain the saved preferences.
      */
     QString client_session_host_;
+    /** The Client Session form; Host and Alt IP in it are for Direct only. */
+    QFormLayout* client_form_ = nullptr;
+    QWidget* client_vpn_fields_ = nullptr;
+    QWidget* client_tcp_fields_ = nullptr;
+    QWidget* client_host_row_ = nullptr;
+    QComboBox* client_connection_type_ = nullptr;
+    QLineEdit* client_vpn_host_ = nullptr;
+    QLineEdit* client_vpn_tunnel_ = nullptr;
+    QLineEdit* client_wstunnel_url_ = nullptr;
+    QLineEdit* client_wstunnel_secret_ = nullptr;
+    QPushButton* client_connection_link_ = nullptr;
+    QPushButton* client_switch_connection_ = nullptr;
+    QLabel* client_connection_status_ = nullptr;
+    ConnectionSettings client_connection_;
+    std::unique_ptr<HostConnection> host_connection_;
+    /** How the running game is connected. */
+    std::optional<HostRoute> client_active_route_;
+    std::string client_session_game_;
+    std::shared_ptr<std::atomic<bool>> client_keep_seat_;
+    std::thread client_switch_thread_;
+    bool client_switching_ = false;
     QLabel* client_host_summary_ = nullptr;
     /** Session-only join password (Client tab; not persisted). */
     QLineEdit* client_password_ = nullptr;

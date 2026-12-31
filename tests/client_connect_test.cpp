@@ -245,6 +245,53 @@ void test_keyboard_switch() {
     require(failure.empty(), "the session ran: " + failure);
 }
 
+/** Whether the host is told goodbye when the client is stopped. */
+bool says_goodbye(bool keep_seat) {
+    using namespace std::chrono_literals;
+    ClientAppConfig config;
+    const auto listener = listen_somewhere(config.control_port);
+    config.input_port = static_cast<std::uint16_t>(config.control_port + 100);
+    config.username = "ann";
+    config.role = ClientParticipantRole::Viewer;
+    config.filter.requested_players = 0;
+    config.wants_video = false;
+    config.wants_audio = false;
+    config.send_keyboard = false;
+
+    std::atomic<bool> goodbye{false};
+    std::jthread host([&] {
+        auto stream = listener->accept_for(5s);
+        if (!stream.has_value()) {
+            return;
+        }
+        GameList games;
+        games.games.emplace_back().id = "game";
+        stream->send_packet(serialize_packet(games));
+        (void)stream->receive_packet();
+        HostWelcome welcome;
+        welcome.client_id = 1;
+        stream->send_packet(serialize_packet(welcome));
+        stream->send_packet(serialize_packet(SeatAssignment{}));
+        stream->send_packet(serialize_packet(SessionReady{"game"}));
+        stream->send_packet(serialize_packet(SessionStarting{"game"}));
+        while (const auto bytes = stream->receive_packet()) {
+            const auto payload = deserialize_packet(*bytes);
+            goodbye = goodbye || std::holds_alternative<ClientSessionLeave>(payload);
+        }
+    });
+
+    std::atomic<bool> stop{false};
+    ClientAppCallbacks callbacks;
+    callbacks.keep_seat = std::make_shared<std::atomic<bool>>(false);
+    callbacks.on_session_starting = [&](const SessionStarting&) {
+        callbacks.keep_seat->store(keep_seat);
+        stop = true;
+    };
+    (void)ClientApp{}.run_session(config, [&] { return stop.load(); }, callbacks);
+    host.join();
+    return goodbye;
+}
+
 } // namespace
 
 int main() {
@@ -262,6 +309,8 @@ int main() {
         test_login(true);
         test_login(false);
         test_keyboard_switch();
+        require(says_goodbye(false), "stopping gives up the seat");
+        require(!says_goodbye(true), "unless it is kept for a rejoin");
         std::cout << "client connect: ok\n";
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';

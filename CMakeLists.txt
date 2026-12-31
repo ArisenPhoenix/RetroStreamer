@@ -165,6 +165,7 @@ set(ARCHSTREAMER_CORE_SOURCES
     src/common/game_identity.cpp
     src/common/m3m_playlist.cpp
     src/common/pairing.cpp
+    src/common/uri_query.cpp
     src/common/steam_art_import.cpp
     src/common/participant_role.cpp
     src/common/protocol.cpp
@@ -291,6 +292,7 @@ add_library(archstreamer_client
     src/client/client_app.cpp
     src/client/client_media_playback.cpp
     src/client/controller_manager.cpp
+    src/client/connection_settings.cpp
     src/client/controls_sync.cpp
     src/client/game_filter.cpp
     src/client/gstreamer_probe.cpp
@@ -299,6 +301,7 @@ add_library(archstreamer_client
     src/client/gstreamer_media_receiver.cpp
     src/client/gstreamer_overlay_video.cpp
     src/client/gstreamer_synced_media_session.cpp
+    src/client/host_connection.cpp
     src/client/input_sender.cpp
     src/client/keyboard_poller.cpp
     src/client/remoted_keyboard_source.cpp
@@ -711,6 +714,10 @@ if(ARCHSTREAMER_BUILD_HOST)
         target_link_libraries(control_accept_test PRIVATE archstreamer_lobby)
         add_test(NAME control_accept COMMAND control_accept_test)
         set_tests_properties(control_accept PROPERTIES TIMEOUT 15)
+        add_executable(host_connection_test tests/host_connection_test.cpp)
+        target_link_libraries(host_connection_test PRIVATE archstreamer_client)
+        add_test(NAME host_connection COMMAND host_connection_test)
+        set_tests_properties(host_connection PROPERTIES TIMEOUT 30)
         if(NOT WIN32)
             add_executable(client_connect_test tests/client_connect_test.cpp)
             target_link_libraries(client_connect_test PRIVATE archstreamer_client)
@@ -931,6 +938,7 @@ if(Qt6Widgets_FOUND)
         src/gui/main_window.hpp
         src/gui/main_window.cpp
         src/gui/main_window_client.cpp
+        src/gui/main_window_connection.cpp
         src/gui/main_window_paths.cpp
         src/gui/main_window_remote.cpp
         src/gui/main_window_settings.cpp
@@ -941,6 +949,8 @@ if(Qt6Widgets_FOUND)
         src/gui/profile_controls.hpp
         src/gui/remote_ssh.cpp
         src/gui/remote_ssh.hpp
+        src/gui/wireguard_tunnels.cpp
+        src/gui/wireguard_tunnels.hpp
         src/tools/archstreamer_gui.cpp
     )
     # Host-dependent halves of the portable GUI headers above; CMake picks one
@@ -995,6 +1005,11 @@ if(Qt6Widgets_FOUND)
         target_compile_definitions(archstreamer_gui PRIVATE ARCHSTREAMER_HAS_HOST=1)
         target_link_libraries(archstreamer_gui PRIVATE archstreamer_admin)
     endif()
+    if(WIN32)
+        # Asking for admin rights, and encrypting the wstunnel secret.
+        target_link_libraries(archstreamer_gui PRIVATE shell32 crypt32 advapi32 ole32)
+    endif()
+    include(cmake/FetchWstunnel.cmake)
     if(WIN32)
         # Keep SDL2 next to the GUI for controller listing / sessions.
         if(TARGET SDL2::SDL2)

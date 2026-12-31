@@ -1,7 +1,7 @@
 # Connection types plan
 
 Status: design agreed 2026-12-31. Phases 1 and 2, Android, are built on the
-`vpn` branch.
+`vpn` branch. Phase 3, the desktop, is written there too, and not yet tried on Windows.
 
 ## Goal
 
@@ -98,8 +98,12 @@ reach WireGuard, which still checks its own keys.
 ## Windows
 
 - Bundle `wstunnel.exe`. It needs no admin rights.
-- Start a tunnel with `wireguard /installtunnelservice <file>.conf`, and stop it with
-  `/uninstalltunnelservice`. Both need admin rights, and asking each time is fine.
+- Start a tunnel with `wireguard /installtunnelservice <file>`, and stop it with
+  `/uninstalltunnelservice <name>`. Both need admin rights, and asking each time is fine.
+  The file is the encrypted copy that WireGuard keeps of an imported tunnel
+  (`Data\Configurations\<name>.conf.dpapi`), so ArchStreamer never sees a key.
+- Starting one this way does not stop another, so the old one is stopped in the same step.
+- A tunnel is on when the service `WireGuardTunnel$<name>` runs. Anyone may ask that.
 - **Mobile hotspot:** with a commercial VPN on, Windows did not see an internet
   connection to share. These tunnels only carry the home networks (`AllowedIPs`), so
   the Wi-Fi stays the internet connection and should stay shareable. Test this before
@@ -108,8 +112,15 @@ reach WireGuard, which still checks its own keys.
 
 ## Linux
 
-Same split. `wstunnel` runs as the user and `wg-quick` needs `sudo`. The Flatpak
-cannot start a tunnel, so there it only names the one to turn on.
+Same split. A NetworkManager connection with the tunnel's name is used if there is one.
+Otherwise `wg-quick` runs `/etc/wireguard/<name>.conf` and asks for a password. The
+Flatpak cannot start a tunnel, so there it only names the one to turn on, and it has no
+bundled `wstunnel`.
+
+On a computer with several accounts, an admin can fill in the details once:
+`/etc/xdg/ArchStreamer/ArchStreamer.conf` holds the same `[connection]` keys as a user's own
+settings, and `wstunnel.secret` next to it the secret. NetworkManager lets whoever is logged
+in at the computer switch its tunnels without a password.
 
 ## Changing type during a game
 
@@ -141,7 +152,8 @@ prove a switch; the client also checks that a new VPN connection came up.
    connection details come from a QR code or are typed once per device, so the host does
    not change yet.
 2. Android: rejoining by itself after a switch (built).
-3. Windows, then Linux, with the same pieces.
+3. Windows and Linux, with the same pieces, including the switch during a game
+   (written; Windows is untested).
 4. Host: the device table, the shared settings, and the sync, replacing the details
    entered by hand.
 

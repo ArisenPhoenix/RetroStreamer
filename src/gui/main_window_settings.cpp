@@ -370,6 +370,7 @@ void MainWindow::load_persisted_settings() {
     if (client_alt_host_ != nullptr) {
         client_alt_host_->setText(settings.value("client/altHostAddress").toString());
     }
+    load_connection_settings(settings);
     if (remote_ssh_host_ != nullptr) {
         remote_ssh_host_->setText(settings.value("remote/sshHost").toString());
     }
@@ -663,6 +664,7 @@ void MainWindow::save_persisted_settings() {
     if (client_alt_host_ != nullptr) {
         settings.setValue("client/altHostAddress", client_alt_host_->text().trimmed());
     }
+    save_connection_settings(settings);
     settings.setValue("client/hostLabel", client_host_label_);
     if (client_port_ != nullptr) {
         settings.setValue("client/controlPort", client_port_->value());

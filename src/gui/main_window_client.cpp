@@ -364,6 +364,8 @@ archstreamer::ClientAppConfig MainWindow::client_config_from_fields() const {
     archstreamer::ClientAppConfig config;
     if (!client_session_host_.trimmed().isEmpty()) {
         config.host = client_session_host_.trimmed().toStdString();
+    } else if (client_connection_.type != archstreamer::ConnectionType::Direct) {
+        config.host = client_connection_.host_address;
     } else {
         config.host = client_host_->text().trimmed().toStdString();
     }
@@ -846,22 +848,32 @@ void MainWindow::send_pair_forms_from_qr() {
 }
 
 void MainWindow::connect_client() {
-    if (client_host_ == nullptr || client_host_->text().trimmed().isEmpty()) {
+    const auto route = client_route();
+    if (client_switching_) {
+        append_log(client_log_, "Still switching the connection.");
+        return;
+    }
+    if (route.direct() && route.host.empty()) {
         append_log(client_log_, "Select a host (Select Host… or This PC) before Connect.");
+        return;
+    }
+    if (const auto problem = QString::fromStdString(route.problem()); !problem.isEmpty()) {
+        append_log(client_log_, problem);
+        show_connection_status(problem);
         return;
     }
     const auto host_text = client_host_->text().trimmed();
     const auto alt_text = client_alt_host_ != nullptr
         ? client_alt_host_->text().trimmed()
         : QString();
-    if (!alt_text.isEmpty() && !archstreamer::looks_like_ip_address(alt_text.toStdString())) {
+    if (route.direct() && !alt_text.isEmpty() && !archstreamer::looks_like_ip_address(alt_text.toStdString())) {
         append_log(
             client_log_,
             "Alt IP must look like an IP address (e.g. 10.6.0.2), or leave it blank.",
             GuiLogLevel::Quiet);
         return;
     }
-    if (host_text == QStringLiteral("127.0.0.1") || host_text.startsWith(QStringLiteral("127."))) {
+    if (route.direct() && host_text.startsWith(QStringLiteral("127."))) {
         append_log(
             client_log_,
             "Host is This PC (127.0.0.1) — that only works if ArchStreamer Host is running on "
@@ -886,17 +898,19 @@ void MainWindow::connect_client() {
     }
 
     auto config = client_config_from_fields();
-    const auto candidates = archstreamer::host_connect_candidates(
-        config.host,
-        alt_text.toStdString());
+    const auto candidates = route.direct()
+        ? archstreamer::host_connect_candidates(config.host, alt_text.toStdString())
+        : route.candidates();
     append_log(client_log_, QString("Connecting to %1:%2...")
         .arg(QString::fromStdString(config.host))
         .arg(config.control_port));
     client_catalog_status_->setText("Connecting...");
     client_connecting_ = true;
 
-    client_connect_thread_ = std::thread([this, config = std::move(config), candidates]() mutable {
+    client_connect_thread_ = std::thread([this, config = std::move(config), candidates, route,
+                                          status = connection_status_callback()]() mutable {
         try {
+            host_connection_->reach(route, config.control_port, status);
             std::exception_ptr last_error;
             archstreamer::ClientCatalogView catalog;
             std::string used_host = config.host;
@@ -946,10 +960,10 @@ void MainWindow::connect_client() {
                  art_cache = std::move(catalog.art_cache_root),
                  login_error = QString::fromStdString(catalog.login_error),
                  username = QString::fromStdString(config.username),
-                 used_host = QString::fromStdString(used_host)]() mutable {
+                 used_host = QString::fromStdString(used_host), direct = route.direct()]() mutable {
                     // Keep Host / Alt IP fields as saved prefs; session uses the reachable one.
                     client_session_host_ = used_host;
-                    if (client_host_ != nullptr &&
+                    if (direct && client_host_ != nullptr &&
                         client_host_->text().trimmed() != used_host) {
                         append_log(
                             client_log_,
@@ -1002,6 +1016,7 @@ void MainWindow::connect_client() {
                         append_log(client_log_, "Check the host address, port, network connection, and that the host is running.");
                     }
                     client_catalog_status_->setText("Connect failed");
+                    show_connection_status(message);
                 },
                 Qt::QueuedConnection);
         }
@@ -1009,7 +1024,11 @@ void MainWindow::connect_client() {
     });
 }
 
-void MainWindow::start_client() {
+void MainWindow::start_client(bool rejoin) {
+    if (client_switching_) {
+        append_log(client_log_, "Still switching the connection.");
+        return;
+    }
     if (client_thread_.joinable() && !client_session_live_.load()) {
         client_thread_.join();
     }
@@ -1018,6 +1037,12 @@ void MainWindow::start_client() {
         return;
     }
 
+    const auto route = client_route();
+    if (const auto problem = QString::fromStdString(route.problem()); !problem.isEmpty()) {
+        append_log(client_log_, problem);
+        show_connection_status(problem);
+        return;
+    }
     auto config = client_config_from_fields();
     if (client_connecting_.load()) {
         append_log(client_log_, "Still connecting to the host. Join once the game list has arrived.");
@@ -1072,6 +1097,10 @@ void MainWindow::start_client() {
     ds_touch_ = std::make_shared<archstreamer::DsTouchBridge>();
     heartbeat_prefs_ = std::make_shared<archstreamer::ClientHeartbeatPrefs>();
     media_resync_ = std::make_shared<archstreamer::MediaResyncBridge>();
+    client_keep_seat_ = std::make_shared<std::atomic<bool>>(false);
+    client_active_route_ = route;
+    client_session_game_ = *config.game_selector;
+    show_connection_status({});
     if (client_resync_av_ != nullptr) {
         client_resync_av_->setEnabled(true);
     }
@@ -1118,10 +1147,14 @@ void MainWindow::start_client() {
     }
 #endif
 
-    client_thread_ = std::thread([this, config = std::move(config)]() mutable {
+    client_thread_ = std::thread([this, config = std::move(config), route, rejoin,
+                                  keep_seat = client_keep_seat_,
+                                  status = connection_status_callback()]() mutable {
         try {
+            host_connection_->reach(route, config.control_port, status);
             auto connected_client_id = std::optional<archstreamer::ClientId>{};
             archstreamer::ClientAppCallbacks callbacks;
+            callbacks.keep_seat = keep_seat;
             callbacks.disc_control = disc_control_;
             callbacks.link_control = link_control_;
             callbacks.soft_keyboard = soft_keyboard_;
@@ -1270,12 +1303,26 @@ void MainWindow::start_client() {
                 return new_password.toStdString();
             };
 
-            client_app_.run_session(
-                config,
-                [this] {
-                    return client_stop_requested_.load();
-                },
-                callbacks);
+            // The host gives a seat to a new address only once the old one has been quiet
+            // for 5 seconds.
+            for (int tries_left = rejoin ? 5 : 1; tries_left > 0; --tries_left) {
+                try {
+                    client_app_.run_session(
+                        config,
+                        [this] {
+                            return client_stop_requested_.load();
+                        },
+                        callbacks);
+                    break;
+                } catch (const std::exception& error) {
+                    const std::string_view reason = error.what();
+                    if (tries_left == 1 || client_stop_requested_.load() ||
+                        reason.find("already has an active session") == std::string_view::npos) {
+                        throw;
+                    }
+                    std::this_thread::sleep_for(std::chrono::seconds(2));
+                }
+            }
         } catch (const std::exception& error) {
             const auto message = QString::fromLocal8Bit(error.what());
             append_log(client_log_, message == QLatin1String("client stopped")
@@ -1295,7 +1342,10 @@ void MainWindow::start_client() {
                     client_video_controller_->endSession();
                     client_video_controller_.reset();
                 }
-                client_catalog_status_->setText("Client stopped");
+                if (!client_switching_) {
+                    client_catalog_status_->setText("Client stopped");
+                    show_connection_status({});
+                }
                 refresh_game_options_ui();
                 // Reap finished worker so the next Connect/Join does not need Stop Client.
                 if (client_thread_.joinable() && !client_session_live_.load()) {
@@ -1353,7 +1403,7 @@ void MainWindow::send_client_logs_to_host() {
         return;
     }
     const auto host = client_host_->text().trimmed();
-    if (host.isEmpty()) {
+    if (host.isEmpty() && client_route().direct()) {
         append_log(log, "Send logs: select a host first (Client tab).", GuiLogLevel::Quiet);
         return;
     }
@@ -1403,9 +1453,10 @@ void MainWindow::send_client_logs_to_host() {
         append_log(log, "Send logs: Alt IP must look like an IP address, or leave it blank.", GuiLogLevel::Quiet);
         return;
     }
-    const auto candidates = archstreamer::host_connect_candidates(
-        host.toStdString(),
-        alt.toStdString());
+    const auto route = client_route();
+    const auto candidates = route.direct()
+        ? archstreamer::host_connect_candidates(host.toStdString(), alt.toStdString())
+        : route.candidates();
     if (candidates.empty()) {
         append_log(log, "Send logs: select a host first (Client tab).", GuiLogLevel::Quiet);
         return;
@@ -1511,7 +1562,7 @@ void MainWindow::change_profile_password_on_host() {
         return;
     }
     const auto host = client_host_->text().trimmed();
-    if (host.isEmpty()) {
+    if (host.isEmpty() && client_route().direct()) {
         append_log(log, "Change password: select a host first (Client tab).", GuiLogLevel::Quiet);
         return;
     }
@@ -1554,9 +1605,10 @@ void MainWindow::change_profile_password_on_host() {
     const auto primary = !client_session_host_.trimmed().isEmpty()
         ? client_session_host_.trimmed()
         : host;
-    const auto candidates = archstreamer::host_connect_candidates(
-        primary.toStdString(),
-        alt.toStdString());
+    const auto route = client_route();
+    const auto candidates = route.direct()
+        ? archstreamer::host_connect_candidates(primary.toStdString(), alt.toStdString())
+        : route.candidates();
 
     std::exception_ptr last_error;
     for (std::size_t i = 0; i < candidates.size(); ++i) {

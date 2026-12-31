@@ -108,6 +108,7 @@ MainWindow::~MainWindow() {
     close_pair_receive_qr();
     // Request stop first so workers unwind before we tear down host media.
     client_stop_requested_ = true;
+    stop_client_switch();
     stop_client();
     stop_client_connect();
     if (controller_scan_thread_.joinable()) {
@@ -230,6 +231,8 @@ QWidget* MainWindow::build_client_tab() {
         persist_settings_if_idle();
     });
 
+    client_form_ = form;
+    client_host_row_ = host_row;
     form->addRow("Host", host_row);
     client_alt_host_ = new QLineEdit(form_box);
     client_alt_host_->setPlaceholderText("optional — e.g. WireGuard 10.6.0.x");
@@ -328,6 +331,8 @@ QWidget* MainWindow::build_client_tab() {
     });
 
     auto* left = new QVBoxLayout();
+    left->addWidget(build_connection_box(page));
+    refresh_connection_rows();
     left->addWidget(form_box);
     left->addWidget(new QLabel("Game", page));
     left->addWidget(client_catalog_status_);

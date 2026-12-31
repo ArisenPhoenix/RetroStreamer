@@ -43,6 +43,10 @@ Alt IP. The VPN types use the host's VPN address and a tunnel in the WireGuard a
   `archstreamer://connection?v=1&host=&vpn=&udp443=&tcp=&ws=&secret=`.
 - To let the app switch tunnels, tap **Allow switching tunnels**, and turn on **Allow
   remote control apps** under Advanced in WireGuard. Otherwise turn the tunnel on by hand.
+- **Tunnel name in WireGuard** has to match exactly, for each type. WireGuard ignores a
+  name it does not have.
+- During a game the same settings are under **Session**. **Switch connection** changes the
+  type and rejoins the game, or goes back and says why.
 - The first build downloads `wstunnel` from its GitHub release and checks its checksum.
 
 The design is in `docs/connection-types-plan.md`.

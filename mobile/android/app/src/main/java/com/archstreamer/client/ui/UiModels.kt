@@ -28,6 +28,10 @@ data class ClientState(
     val connection: ConnectionSettings = ConnectionSettings(),
     /** Whether this app may switch tunnels in the WireGuard app. */
     val tunnelAccess: TunnelAccess = TunnelAccess.NotInstalled,
+    /** How the running game is connected; null when none is. */
+    val activeRoute: HostRoute? = null,
+    /** Why the last switch during a game did not happen; empty when it did. */
+    val switchNote: String = "",
     /** Result of the last connection QR scan. */
     val connectionNote: String = "",
     /** Join password (Client tab), not profile change. */

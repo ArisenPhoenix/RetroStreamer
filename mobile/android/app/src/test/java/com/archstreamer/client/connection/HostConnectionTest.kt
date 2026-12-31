@@ -13,9 +13,17 @@ class HostConnectionTest {
     private val events = mutableListOf<String>()
     private val statuses = mutableListOf<String>()
     private var allowed = true
+    private var access = TunnelAccess.Allowed
     private var hostAnswers = true
+    private var answersAfter: String? = null
     private var carrierFailure: String? = null
     private var clock = 0L
+    /** WireGuard gets the request and does nothing, as with a name it does not have. */
+    private var ignored = false
+    private var on: String? = null
+    private var up = emptySet<Long>()
+    private var connectionId = 0L
+    private val warnings = mutableListOf<String>()
 
     private val storage = object : ConnectionStorage {
         override var raisedTunnel: String? = null
@@ -27,12 +35,17 @@ class HostConnectionTest {
 
     private val connection = HostConnection(
         tunnels = object : TunnelControl {
-            override fun access() = TunnelAccess.Allowed
+            override fun access() = access
             override fun up(name: String): Boolean {
                 if (allowed) events += "up $name"
+                if (allowed && !ignored && on != name) { on = name; up = setOf(++connectionId) }
                 return allowed
             }
-            override fun down(name: String) { events += "down $name" }
+            override fun down(name: String) {
+                events += "down $name"
+                if (!ignored) { on = null; up = emptySet() }
+            }
+            override fun connections() = up
             override fun open() = Unit
         },
         carrier = object : TcpCarrier {
@@ -43,8 +56,9 @@ class HostConnectionTest {
         },
         storage = storage,
         log = {},
-        answers = { host, port -> events += "ask $host:$port"; hostAnswers },
+        answers = { host, port -> events += "ask $host:$port"; hostAnswers || answersAfter in events },
         nowMs = { clock += 10_000L; clock },
+        warn = { warnings += it },
     )
 
     private val settings = ConnectionSettings(
@@ -135,7 +149,7 @@ class HostConnectionTest {
         reach(ConnectionType.Direct)
         reach(ConnectionType.Direct)
 
-        assertEquals(listOf("down wg-udp443", "use 192.168.1.4", "use 192.168.1.4"), events)
+        assertEquals(listOf("down wg-udp443", "ask 192.168.1.4:45555", "use 192.168.1.4", "use 192.168.1.4"), events)
         assertNull(storage.raisedTunnel)
     }
 
@@ -167,5 +181,147 @@ class HostConnectionTest {
         val error = assertThrows(IOException::class.java) { reach(ConnectionType.VpnTcp) }
 
         assertEquals("wstunnel stopped by itself.", error.message)
+    }
+
+    private fun switchOver(
+        from: ConnectionType,
+        to: ConnectionType,
+        attempt: (String) -> String = { events += "use $it"; "done" },
+    ) = runBlocking {
+        fun route(type: ConnectionType) = HostRoute("192.168.1.4", "", settings.copy(type = type))
+        connection.switchOver(
+            from = route(from),
+            to = route(to),
+            port = 45555,
+            working = "Rejoining…",
+            fallback = { it },
+            status = { statuses += it },
+            seatHeld = { it.message == "seat held" },
+        ) { attempt(it) }
+    }
+
+    @Test
+    fun `a switch ends up on the new type`() {
+        val done = switchOver(ConnectionType.Vpn443, ConnectionType.VpnTcp)
+
+        assertEquals(ConnectionType.VpnTcp, done.route.settings.type)
+        assertNull(done.problem)
+        assertEquals("wg-tcp", storage.raisedTunnel)
+    }
+
+    @Test
+    fun `a switch that does not work goes back to the old type and says why`() {
+        carrierFailure = "wstunnel stopped by itself."
+        // Only the old tunnel leads to the host.
+        hostAnswers = false
+        answersAfter = "up wg-udp443"
+
+        val done = switchOver(ConnectionType.Vpn443, ConnectionType.VpnTcp)
+
+        assertEquals(ConnectionType.Vpn443, done.route.settings.type)
+        assertEquals("wstunnel stopped by itself.", done.problem)
+        assertEquals("wg-udp443", storage.raisedTunnel)
+    }
+
+    @Test
+    fun `a seat the host still counts as live is asked for again`() {
+        var tries = 0
+
+        val done = switchOver(ConnectionType.Direct, ConnectionType.Vpn443) {
+            if (++tries < 2) error("seat held") else "seated"
+        }
+
+        assertEquals("seated", done.reached.value)
+        assertEquals(2, tries)
+    }
+
+    @Test
+    fun `when neither type works the switch fails`() {
+        val error = assertThrows(IllegalStateException::class.java) {
+            switchOver(ConnectionType.Vpn443, ConnectionType.Vpn) { error("session ended") }
+        }
+
+        assertEquals("session ended", error.message)
+    }
+
+    @Test
+    fun `leaving a tunnel that was turned on by hand for Direct turns it off`() {
+        val done = switchOver(ConnectionType.VpnTcp, ConnectionType.Direct)
+
+        assertEquals(ConnectionType.Direct, done.route.settings.type)
+        assertNull(done.problem)
+        assertTrue(events.indexOf("down wg-tcp") in 0 until events.indexOf("use 192.168.1.4"))
+        assertNull(storage.raisedTunnel)
+    }
+
+    @Test
+    fun `when Direct does not answer the old tunnel comes back and WireGuard is named`() {
+        up = setOf(99L)
+        ignored = true
+
+        val done = switchOver(ConnectionType.VpnTcp, ConnectionType.Direct) {
+            if (it == "192.168.1.4") throw ConnectException("timed out") else "back"
+        }
+
+        assertEquals(ConnectionType.VpnTcp, done.route.settings.type)
+        assertTrue(done.problem!!.contains("did not turn off “wg-tcp”"))
+        assertTrue(events.indexOf("up wg-tcp") > events.indexOf("down wg-tcp"))
+    }
+
+    @Test
+    fun `a switch that needs another tunnel is refused beforehand without permission`() {
+        fun route(type: ConnectionType) = HostRoute("192.168.1.4", "", settings.copy(type = type))
+        val tcp = route(ConnectionType.VpnTcp)
+        access = TunnelAccess.NeedsPermission
+
+        assertTrue(connection.switchProblem(tcp, route(ConnectionType.Direct))!!.contains("Allow switching"))
+        assertTrue(connection.switchProblem(tcp, route(ConnectionType.Vpn443))!!.contains("Allow switching"))
+        assertNull(connection.switchProblem(tcp, tcp.copy(settings = tcp.settings.copy(hostAddress = "10.9.0.3"))))
+
+        access = TunnelAccess.Allowed
+        assertNull(connection.switchProblem(tcp, route(ConnectionType.Direct)))
+        assertTrue(events.isEmpty())
+    }
+
+    @Test
+    fun `Direct away from home does not blame WireGuard when the tunnel did turn off`() {
+        up = setOf(99L)
+
+        val done = switchOver(ConnectionType.VpnTcp, ConnectionType.Direct) {
+            if (it == "192.168.1.4") throw ConnectException("timed out") else "back"
+        }
+
+        assertTrue(done.problem!!.contains("only works on its own network"))
+    }
+
+    @Test
+    fun `a switch WireGuard ignores is not taken for done because the old tunnel answers`() {
+        reach(ConnectionType.Vpn443)
+        ignored = true
+
+        val done = switchOver(ConnectionType.Vpn443, ConnectionType.VpnTcp)
+
+        assertEquals(ConnectionType.Vpn443, done.route.settings.type)
+        assertTrue(done.problem!!.contains("did not turn on “wg-tcp”"))
+        assertEquals("wg-udp443", storage.raisedTunnel)
+    }
+
+    @Test
+    fun `a first connect over a tunnel that may be another one goes on and warns once`() {
+        up = setOf(99L)
+        ignored = true
+
+        assertEquals("done", reach(ConnectionType.Vpn443).value)
+        reach(ConnectionType.Vpn443)
+
+        assertEquals(1, warnings.size)
+        assertTrue(warnings.single().contains("“wg-udp443”"))
+    }
+
+    @Test
+    fun `a confirmed tunnel gives no warning`() {
+        reach(ConnectionType.VpnTcp)
+
+        assertTrue(warnings.isEmpty())
     }
 }

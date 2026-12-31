@@ -3,6 +3,8 @@ package com.archstreamer.client.connection
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.core.content.ContextCompat
 import com.archstreamer.client.net.ClientFileLog
 
@@ -27,6 +29,14 @@ class WireGuardTunnels(private val context: Context) : TunnelControl {
 
     override fun down(name: String) {
         send(ACTION_DOWN, name)
+    }
+
+    @Suppress("DEPRECATION") // The callback that replaces it cannot answer "now".
+    override fun connections(): Set<Long> {
+        val network = context.getSystemService(ConnectivityManager::class.java) ?: return emptySet()
+        return network.allNetworks
+            .filter { network.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
+            .mapTo(mutableSetOf()) { it.networkHandle }
     }
 
     override fun open() {

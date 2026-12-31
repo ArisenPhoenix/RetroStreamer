@@ -1,6 +1,6 @@
 # Connection types plan
 
-Status: design agreed 2026-12-31. Phase 1, Android, is built on the
+Status: design agreed 2026-12-31. Phases 1 and 2, Android, are built on the
 `vpn` branch.
 
 ## Goal
@@ -55,7 +55,7 @@ Per device, on the host:
 | name | `phone` | chosen by the user, unique within the profile |
 | VPN allowed | off | an admin turns it on |
 | VPN address | `10.x.x.4` | the device's address on the VPN |
-| tunnel names | `wg-udp443`, `wg-tcp` | one per type the device has |
+| tunnel names | `wg-udp443`, `wg-tcp` | one per type the device has; exactly as WireGuard shows them |
 
 Shared by every device, on the host: the host's own VPN address, and the `wstunnel`
 address and secret.
@@ -115,17 +115,19 @@ cannot start a tunnel, so there it only names the one to turn on.
 
 The session carries on over the new connection:
 
-1. The client asks the host to pause, without leaving the session.
+1. The client closes its connection without leaving the session, so the host keeps the
+   seat. The host does not pause the game.
 2. It switches the tunnel, and starts or stops `wstunnel`.
-3. It waits for the host to answer, rejoins, and unpauses.
-4. If the host does not answer in about 20 seconds, it goes back to the old type.
+3. It makes sure the new tunnel is really on, waits for the host to answer, and rejoins.
+4. If that does not work, it goes back to the old type and says why.
 
 What exists: the host holds a player's seat for `--player-reconnect-timeout` (60
 seconds by default) and gives it back to the same username, game and mode. Rejoining
 sends new media endpoints to the address the client now has.
 
-What is missing: clients do not rejoin by themselves. On Android the player taps the
-game again.
+The Android client rejoins by itself. The old tunnel can still answer after WireGuard
+ignored a request, for example for a name it does not have. So the host answering does not
+prove a switch; the client also checks that a new VPN connection came up.
 
 - **Between VPN types** the device keeps its VPN address and only WireGuard's endpoint
   changes, so the host sees the same client.
@@ -138,7 +140,7 @@ game again.
 1. Android: the setting, the bundled `wstunnel`, and tunnel switching (built). The
    connection details come from a QR code or are typed once per device, so the host does
    not change yet.
-2. Android: rejoining by itself after a switch.
+2. Android: rejoining by itself after a switch (built).
 3. Windows, then Linux, with the same pieces.
 4. Host: the device table, the shared settings, and the sync, replacing the details
    entered by hand.

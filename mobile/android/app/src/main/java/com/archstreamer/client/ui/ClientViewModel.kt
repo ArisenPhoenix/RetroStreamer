@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.archstreamer.client.AndroidDeviceProfile
@@ -15,6 +16,7 @@ import com.archstreamer.client.connection.ConnectionSettings
 import com.archstreamer.client.connection.ConnectionStore
 import com.archstreamer.client.connection.ConnectionType
 import com.archstreamer.client.connection.HostConnection
+import com.archstreamer.client.connection.HostRoute
 import com.archstreamer.client.connection.WireGuardTunnels
 import com.archstreamer.client.connection.WstunnelProcess
 import com.archstreamer.client.clientInputPolicyFor
@@ -122,6 +124,11 @@ class ClientViewModel(application: Application) : AndroidViewModel(application) 
         ),
         storage = ConnectionStore(prefs),
         log = ClientFileLog::conn,
+        warn = { text ->
+            viewModelScope.launch(Dispatchers.Main) {
+                Toast.makeText(application, text, Toast.LENGTH_LONG).show()
+            }
+        },
     )
     /**
      * Opened on first use, which is never during construction.
@@ -437,7 +444,11 @@ class ClientViewModel(application: Application) : AndroidViewModel(application) 
                 if (snap.playing) {
                     val title = snap.games.selected?.title()
                         ?: snap.status.removePrefix("Playing ").takeIf { it.isNotBlank() }
-                    SessionKeepAliveService.start(app, title)
+                    // Android refuses this in the background, where the app is when a game
+                    // starts while the user is turning on a tunnel in WireGuard.
+                    runCatching { SessionKeepAliveService.start(app, title) }.onFailure {
+                        ClientFileLog.append("keep-alive not started: ${it.message ?: it}")
+                    }
                 } else {
                     SessionKeepAliveService.stop(app)
                 }
@@ -4285,11 +4296,38 @@ fun clearBackMenuChromeFocus() {
         return false
     }
 
-    fun startGame(game: GameInfo) {
+    fun startGame(game: GameInfo) = joinGame(game, switchFrom = null)
+
+    /** Move the running game to the connection that is chosen now, and rejoin it there. */
+    fun switchConnection() {
+        val snap = _state.value
+        val from = snap.client.activeRoute ?: return
+        val game = snap.games.selected ?: return
+        if (!snap.playing || snap.busy) return
+        val problem = hostConnection.switchProblem(from, snap.client.route).orEmpty()
+        updateClient { copy(switchNote = problem) }
+        if (problem.isEmpty()) joinGame(game, switchFrom = from)
+    }
+
+    /** The host says so while it still counts the old connection as live. */
+    private fun seatStillHeld(error: Throwable): Boolean {
+        val message = error.message.orEmpty()
+        return message.contains("already has an active session", ignoreCase = true) ||
+            message.contains("reconnect", ignoreCase = true) ||
+            message.contains("reserving", ignoreCase = true)
+    }
+
+    /**
+     * Join [game], or with [switchFrom] move it from that route to the chosen one. A switch
+     * does not tell the host that the player left, so their seat is kept.
+     */
+    private fun joinGame(game: GameInfo, switchFrom: HostRoute?) {
         var snap = _state.value
         val route = snap.client.route
         route.problem()?.let { problem ->
-            _state.update { it.copy(status = problem, section = NavSection.Client) }
+            _state.update {
+                it.copy(status = problem, section = if (switchFrom == null) NavSection.Client else it.section)
+            }
             return
         }
         val controlPort = snap.settings.controlPort.toIntOrNull() ?: Protocol.DEFAULT_CONTROL_PORT
@@ -4313,11 +4351,13 @@ fun clearBackMenuChromeFocus() {
         // Reclaiming a held seat must repeat the mode that seat was taken in, whatever the
         // switch says now; the host matches reconnects on game and mode.
         val sessionMode = when {
-            snap.games.reconnectHintGameId == game.id -> snap.games.lastStartMode
+            switchFrom != null || snap.games.reconnectHintGameId == game.id -> snap.games.lastStartMode
             snap.games.multiplayer -> GameSessionMode.Multiplayer
             else -> GameSessionMode.SinglePlayer
         }
-        val startingStatus = if (sessionMode == GameSessionMode.Multiplayer) {
+        val startingStatus = if (switchFrom != null) {
+            "Rejoining ${game.title()}…"
+        } else if (sessionMode == GameSessionMode.Multiplayer) {
             "Waiting for another player to start ${game.title()} in Multiplayer…"
         } else {
             "Starting ${game.title()}…"
@@ -4330,19 +4370,19 @@ fun clearBackMenuChromeFocus() {
             runCatching {
                 withContext(Dispatchers.IO) {
                     clearLobbyPresence()
-                    endSessionLocked()
+                    if (switchFrom == null) {
+                        endSessionLocked()
+                    } else {
+                        endSession(sendLeave = false)
+                        updateSession { copy(videoPlayer = null) }
+                        // Lets the host see the old connection close before its tunnel goes.
+                        delay(SWITCH_CLOSE_MS)
+                    }
                     val preferPhysical = snap.controls.usePhysicalController
                     val pads = PhysicalGamepad.connectedPads()
                     val usePad = preferPhysical && pads.isNotEmpty()
                     val pad = pads.firstOrNull()
-                    hostConnection.reach(
-                        route,
-                        controlPort,
-                        purpose = "join",
-                        working = startingStatus,
-                        fallback = { "Host IP unreachable; joining via Alt IP $it…" },
-                        status = ::showStatus,
-                    ) { host ->
+                    val join: suspend (String) -> JoinedPlaySession = { host ->
                         SessionJoiner.join(
                             host,
                             controlPort,
@@ -4379,9 +4419,43 @@ fun clearBackMenuChromeFocus() {
                             },
                         )
                     }
+                    val fallback = { address: String -> "Host IP unreachable; joining via Alt IP $address…" }
+                    if (switchFrom == null) {
+                        val reached = hostConnection.reach(
+                            route,
+                            controlPort,
+                            purpose = "join",
+                            working = startingStatus,
+                            fallback = fallback,
+                            status = ::showStatus,
+                            attempt = join,
+                        )
+                        HostConnection.Switched(route, reached, problem = null)
+                    } else {
+                        hostConnection.switchOver(
+                            from = switchFrom,
+                            to = route,
+                            port = controlPort,
+                            working = startingStatus,
+                            fallback = fallback,
+                            status = ::showStatus,
+                            seatHeld = ::seatStillHeld,
+                            attempt = join,
+                        )
+                    }
                 }
-            }.onSuccess { (host, joined) ->
+            }.onSuccess { (used, reached, switchProblem) ->
+                val (host, joined) = reached
                 session = joined
+                if (switchProblem != null) {
+                    changeConnection { copy(type = used.settings.type) }
+                    updateClient { copy(switchNote = "Stayed on ${used.settings.type.label}. $switchProblem") }
+                    Toast.makeText(
+                        getApplication(),
+                        "Stayed on ${used.settings.type.label}. $switchProblem",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
                 menuDrawerOpen = false
                 backMenuChromeFocused = false
                 resetMenuHats()
@@ -4402,7 +4476,7 @@ fun clearBackMenuChromeFocus() {
                 val mapProfile = mapProfileFor(sessionFamily)
                 val recentIds = rememberRecentGame(
                     game.id,
-                    route.recentsHost(host),
+                    used.recentsHost(host),
                     snap.settings.controlPort,
                 )
                 val mediaHint = run {
@@ -4426,12 +4500,13 @@ fun clearBackMenuChromeFocus() {
                 }
                 val orientation = _state.value.controls.overlayOrientation
                 _state.update {
+                    val client = it.client.copy(host = used.hostAfterReaching(host))
                     it.copy(
                         busy = false,
                         playing = true,
                         section = NavSection.Games,
                         status = "Playing ${game.title()}",
-                        client = it.client.copy(host = route.hostAfterReaching(host)),
+                        client = client.copy(activeRoute = client.route),
                         games = it.games.copy(
                             recentGameIds = recentIds,
                             reconnectHintGameId = null,
@@ -4473,9 +4548,7 @@ fun clearBackMenuChromeFocus() {
                 }
             }.onFailure { err ->
                 val msg = err.message ?: err.toString()
-                val canReconnect = msg.contains("already has an active session", ignoreCase = true) ||
-                    msg.contains("reconnect", ignoreCase = true) ||
-                    msg.contains("reserving", ignoreCase = true)
+                val canReconnect = switchFrom != null || seatStillHeld(err)
                 _state.update {
                     it.copy(
                         busy = false,
@@ -5142,6 +5215,7 @@ fun clearBackMenuChromeFocus() {
         private const val KEY_RECENT_LEGACY_PREFIX = "recent_games_"
         private const val MAX_DISCOVERY_SEEDS = 6
         private const val SECRET_SAVE_DELAY_MS = 400L
+        private const val SWITCH_CLOSE_MS = 300L
         private const val MAX_RECENT_GAMES = 8
         /** Wait for drawer settle; coalesce flash Open→Closed before poking the host. */
         private const val MENU_PAUSE_DEBOUNCE_MS = 250L

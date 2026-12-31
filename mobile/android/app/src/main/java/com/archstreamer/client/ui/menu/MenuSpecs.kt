@@ -46,41 +46,7 @@ object ClientSpec : SectionSpec {
                     "apply its IP and ports. Control/Input ports are on Settings.",
             ),
         )
-        add(
-            MenuOption.Pill(
-                id = "client-connection",
-                title = "Connection",
-                choices = ConnectionType.entries.map { type ->
-                    MenuOption.Pill.Choice(type.label) { vm.onConnectionTypeChange(type) }
-                },
-                selectedIndex = state.client.connection.type.ordinal,
-            ),
-        )
-        if (state.client.connection.isDirect) {
-            add(
-                MenuOption.TextInput(
-                    id = "client-host",
-                    title = "Host IP",
-                    value = state.client.host,
-                    onChange = vm::onHostChange,
-                    placeholder = "192.168.x.x or 10.6.0.x",
-                ),
-            )
-            add(
-                MenuOption.TextInput(
-                    id = "client-alt-host",
-                    title = "Alt IP",
-                    value = state.client.altHost,
-                    onChange = vm::onAltHostChange,
-                    placeholder = "optional — e.g. WireGuard 10.6.0.x",
-                    supporting = "Tried when Host IP is unreachable.",
-                    isError = state.client.altHost.isNotBlank() &&
-                        !HostAddresses.looksLikeIp(state.client.altHost),
-                ),
-            )
-        } else {
-            addAll(vpnOptions(state.client, vm))
-        }
+        addAll(connectionOptions(state.client, vm))
         add(
             MenuOption.PasswordInput(
                 id = "client-password",
@@ -162,6 +128,114 @@ object ClientSpec : SectionSpec {
     }
 }
 
+/**
+ * How to reach the host. Shown on the Client tab, and under Session during a game, when the
+ * Client tab is hidden. Choosing here connects nothing by itself.
+ */
+private fun connectionOptions(
+    client: ClientState,
+    vm: ClientViewModel,
+    underTypes: List<MenuOption> = emptyList(),
+): List<MenuOption> = buildList {
+    add(
+        MenuOption.Pill(
+            id = "client-connection",
+            title = "Connection",
+            choices = ConnectionType.entries.map { type ->
+                MenuOption.Pill.Choice(type.label) { vm.onConnectionTypeChange(type) }
+            },
+            selectedIndex = client.connection.type.ordinal,
+        ),
+    )
+    addAll(underTypes)
+    if (client.connection.isDirect) {
+        add(
+            MenuOption.TextInput(
+                id = "client-host",
+                title = "Host IP",
+                value = client.host,
+                onChange = vm::onHostChange,
+                placeholder = "192.168.x.x or 10.6.0.x",
+            ),
+        )
+        add(
+            MenuOption.TextInput(
+                id = "client-alt-host",
+                title = "Alt IP",
+                value = client.altHost,
+                onChange = vm::onAltHostChange,
+                placeholder = "optional — e.g. WireGuard 10.6.0.x",
+                supporting = "Tried when Host IP is unreachable.",
+                isError = client.altHost.isNotBlank() &&
+                    !HostAddresses.looksLikeIp(client.altHost),
+            ),
+        )
+    } else {
+        addAll(vpnOptions(client, vm))
+    }
+}
+
+/** Whether ArchStreamer may switch tunnels, and the way to allow it. */
+private fun tunnelAccessOptions(client: ClientState, vm: ClientViewModel): List<MenuOption> = buildList {
+    when (client.tunnelAccess) {
+        TunnelAccess.NotInstalled -> add(
+            small(
+                "client-tunnel-access",
+                "The WireGuard app is not installed. These types need it.",
+                MenuOption.Note.Emphasis.Error,
+            ),
+        )
+        TunnelAccess.NeedsPermission -> {
+            add(
+                small(
+                    "client-tunnel-access",
+                    "Turn the tunnel on in WireGuard yourself, or allow ArchStreamer to do it.",
+                ),
+            )
+            add(
+                MenuOption.Action(
+                    id = "client-tunnel-allow",
+                    title = "Allow switching tunnels",
+                    onRun = vm::requestTunnelPermission,
+                    style = MenuOption.Action.Style.Tonal,
+                ),
+            )
+        }
+        TunnelAccess.Allowed -> add(
+            small(
+                "client-tunnel-access",
+                "Switching also needs Allow remote control apps, in WireGuard's Advanced settings.",
+            ),
+        )
+    }
+}
+
+/** Shown right under the types during a game: picking one does nothing until this is tapped. */
+private fun switchOptions(state: UiState, vm: ClientViewModel): List<MenuOption> = buildList {
+    val client = state.client
+    val active = client.activeRoute ?: return@buildList
+    val changed = client.route != active
+    if (changed && !state.busy) {
+        add(small("session-switch-hint", "Still on ${active.settings.type.label}. Tap Switch connection to change."))
+    }
+    add(
+        MenuOption.Action(
+            id = "session-switch-connection",
+            title = if (state.busy) "Switching…" else "Switch connection",
+            onRun = vm::switchConnection,
+            style = MenuOption.Action.Style.Tonal,
+            enabled = !state.busy && changed,
+        ),
+    )
+    if (client.switchNote.isNotBlank()) {
+        add(small("session-switch-note", client.switchNote, MenuOption.Note.Emphasis.Error))
+    }
+    // The VPN types show this among their own fields.
+    if (client.connection.isDirect && !active.isDirect && client.tunnelAccess != TunnelAccess.Allowed) {
+        addAll(tunnelAccessOptions(client, vm))
+    }
+}
+
 /** Fields for the connection types that go through WireGuard. */
 private fun vpnOptions(client: ClientState, vm: ClientViewModel): List<MenuOption> = buildList {
     val connection = client.connection
@@ -225,37 +299,7 @@ private fun vpnOptions(client: ClientState, vm: ClientViewModel): List<MenuOptio
             ),
         )
     }
-    when (client.tunnelAccess) {
-        TunnelAccess.NotInstalled -> add(
-            small(
-                "client-tunnel-access",
-                "The WireGuard app is not installed. These types need it.",
-                MenuOption.Note.Emphasis.Error,
-            ),
-        )
-        TunnelAccess.NeedsPermission -> {
-            add(
-                small(
-                    "client-tunnel-access",
-                    "Turn the tunnel on in WireGuard yourself, or allow ArchStreamer to do it.",
-                ),
-            )
-            add(
-                MenuOption.Action(
-                    id = "client-tunnel-allow",
-                    title = "Allow switching tunnels",
-                    onRun = vm::requestTunnelPermission,
-                    style = MenuOption.Action.Style.Tonal,
-                ),
-            )
-        }
-        TunnelAccess.Allowed -> add(
-            small(
-                "client-tunnel-access",
-                "Switching also needs Allow remote control apps, in WireGuard's Advanced settings.",
-            ),
-        )
-    }
+    addAll(tunnelAccessOptions(client, vm))
     if (client.tunnelAccess != TunnelAccess.NotInstalled) {
         add(
             MenuOption.Action(
@@ -1133,11 +1177,9 @@ object SessionSpec : SectionSpec {
                     style = MenuOption.Action.Style.Outlined,
                 ),
             )
-            if (state.status.contains("audio", ignoreCase = true) ||
-                state.status.contains("A/V", ignoreCase = true)
-            ) {
-                add(small("session-status", state.status, MenuOption.Note.Emphasis.Muted))
-            }
+            add(subHeader("session-connection-title", "Connection"))
+            addAll(connectionOptions(state.client, vm, underTypes = switchOptions(state, vm)))
+            add(small("session-connection-status", state.status, MenuOption.Note.Emphasis.Muted))
             add(
                 MenuOption.Action(
                     id = "session-leave",

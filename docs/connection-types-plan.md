@@ -1,6 +1,7 @@
 # Connection types plan
 
-Status: design agreed 2026-12-31. Android is being built first, on the `vpn` branch.
+Status: design agreed 2026-12-31. Phase 1, Android, is built on the
+`vpn` branch.
 
 ## Goal
 
@@ -134,8 +135,9 @@ game again.
 
 ## Phases
 
-1. Android: the setting, the bundled `wstunnel`, and tunnel switching. The connection
-   details are entered once per device, so the host does not change yet.
+1. Android: the setting, the bundled `wstunnel`, and tunnel switching (built). The
+   connection details come from a QR code or are typed once per device, so the host does
+   not change yet.
 2. Android: rejoining by itself after a switch.
 3. Windows, then Linux, with the same pieces.
 4. Host: the device table, the shared settings, and the sync, replacing the details

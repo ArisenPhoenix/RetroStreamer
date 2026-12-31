@@ -33,6 +33,20 @@ Open **this folder** (`mobile/android`) in Android Studio — not the C++ repo r
   overlays; same schema across devices. Controls editing is locked until a profile
   username is set.
 
+## Connection types
+
+Client → **Connection** chooses how the app reaches the host. **Direct** uses Host IP and
+Alt IP. The VPN types use the host's VPN address and a tunnel in the WireGuard app, and
+**VPN over TCP** also runs the `wstunnel` that is bundled for 64-bit ARM devices.
+
+- **Scan connection QR** fills in the details from
+  `archstreamer://connection?v=1&host=&vpn=&udp443=&tcp=&ws=&secret=`.
+- To let the app switch tunnels, tap **Allow switching tunnels**, and turn on **Allow
+  remote control apps** under Advanced in WireGuard. Otherwise turn the tunnel on by hand.
+- The first build downloads `wstunnel` from its GitHub release and checks its checksum.
+
+The design is in `docs/connection-types-plan.md`.
+
 ## Smoke: remaps survive process death
 
 1. Connect, open Controls, change a button remap / overlay, leave the screen.

@@ -1,5 +1,8 @@
 package com.archstreamer.client.ui
 
+import com.archstreamer.client.connection.ConnectionSettings
+import com.archstreamer.client.connection.HostRoute
+import com.archstreamer.client.connection.TunnelAccess
 import com.archstreamer.client.media.RtpVideoPlayer
 import com.archstreamer.client.net.DiscoveredHost
 import com.archstreamer.client.net.RemoteHost
@@ -21,6 +24,12 @@ data class ClientState(
     val host: String = "",
     /** Optional backup IP (WireGuard, etc.); tried when Host IP is unreachable. */
     val altHost: String = "",
+    /** How this device reaches the host. Direct uses [host] and [altHost]. */
+    val connection: ConnectionSettings = ConnectionSettings(),
+    /** Whether this app may switch tunnels in the WireGuard app. */
+    val tunnelAccess: TunnelAccess = TunnelAccess.NotInstalled,
+    /** Result of the last connection QR scan. */
+    val connectionNote: String = "",
     /** Join password (Client tab), not profile change. */
     val password: String = "",
     /** Live LAN/VPN hosts from UDP discovery (ASDISC). */
@@ -28,6 +37,9 @@ data class ClientState(
     /** Short discovery status for the Client tab. */
     val discoveryStatus: String = "",
 )
+
+/** Which addresses lead to the host, for the chosen connection type. */
+val ClientState.route: HostRoute get() = HostRoute(host, altHost, connection)
 
 /** Remote tab (SSH). Password is session-only, not persisted. */
 data class RemoteState(

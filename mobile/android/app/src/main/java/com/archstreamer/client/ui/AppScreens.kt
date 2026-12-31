@@ -476,7 +476,7 @@ private fun TvMenuContent(
             )
             Text(
                 if (state.connected || state.playing) {
-                    "Connected · ${state.client.host}"
+                    "Connected · ${state.client.route.primary}"
                 } else {
                     "Not connected"
                 },
@@ -725,7 +725,7 @@ private fun AppDrawer(
             }
             Text(
                 if (state.connected || state.playing) {
-                    "Connected · ${state.client.host}"
+                    "Connected · ${state.client.route.primary}"
                 } else {
                     "Not connected"
                 },

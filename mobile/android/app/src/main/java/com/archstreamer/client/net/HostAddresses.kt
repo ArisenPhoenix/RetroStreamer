@@ -4,13 +4,17 @@ import java.net.ConnectException
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.NoRouteToHostException
 import java.net.PortUnreachableException
+import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 
 /** Host IP / Alt IP helpers for Client tab connect fallback. */
 object HostAddresses {
+    private const val ANSWER_TIMEOUT_MS = 2_000
+
     private val IPV4 =
         Regex("""^((25[0-5]|2[0-4]\d|[01]?\d?\d)\.){3}(25[0-5]|2[0-4]\d|[01]?\d?\d)$""")
 
@@ -49,6 +53,11 @@ object HostAddresses {
         }
         return out
     }
+
+    /** True when something accepts a TCP connection at [host]:[port] soon enough. */
+    fun answers(host: String, port: Int): Boolean = runCatching {
+        Socket().use { it.connect(InetSocketAddress(host, port), ANSWER_TIMEOUT_MS) }
+    }.isSuccess
 
     /** TCP reachability failures — safe to try Alt IP. Auth/protocol errors are not. */
     fun isReachabilityFailure(error: Throwable): Boolean {

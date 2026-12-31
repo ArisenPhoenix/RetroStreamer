@@ -1,16 +1,20 @@
 package com.archstreamer.client.ui.menu
 
+import com.archstreamer.client.connection.ConnectionType
+import com.archstreamer.client.connection.TunnelAccess
 import com.archstreamer.client.net.HostAddresses
 import com.archstreamer.client.protocol.MediaQualityTier
 import com.archstreamer.client.protocol.MediaStreamBitrate
 import com.archstreamer.client.protocol.MediaStreamFeel
 import com.archstreamer.client.protocol.MediaStreamSize
+import com.archstreamer.client.ui.ClientState
 import com.archstreamer.client.ui.ClientViewModel
 import com.archstreamer.client.ui.NavSection
 import com.archstreamer.client.ui.OverlayLayoutMode
 import com.archstreamer.client.ui.OverlayProfile
 import com.archstreamer.client.ui.OverlaySystemFamily
 import com.archstreamer.client.ui.UiState
+import com.archstreamer.client.ui.route
 
 private fun header(id: String, text: String) =
     MenuOption.Note(id, text, MenuOption.Note.Style.Header)
@@ -43,26 +47,40 @@ object ClientSpec : SectionSpec {
             ),
         )
         add(
-            MenuOption.TextInput(
-                id = "client-host",
-                title = "Host IP",
-                value = state.client.host,
-                onChange = vm::onHostChange,
-                placeholder = "192.168.x.x or 10.6.0.x",
+            MenuOption.Pill(
+                id = "client-connection",
+                title = "Connection",
+                choices = ConnectionType.entries.map { type ->
+                    MenuOption.Pill.Choice(type.label) { vm.onConnectionTypeChange(type) }
+                },
+                selectedIndex = state.client.connection.type.ordinal,
             ),
         )
-        add(
-            MenuOption.TextInput(
-                id = "client-alt-host",
-                title = "Alt IP",
-                value = state.client.altHost,
-                onChange = vm::onAltHostChange,
-                placeholder = "optional — e.g. WireGuard 10.6.0.x",
-                supporting = "Tried when Host IP is unreachable.",
-                isError = state.client.altHost.isNotBlank() &&
-                    !HostAddresses.looksLikeIp(state.client.altHost),
-            ),
-        )
+        if (state.client.connection.isDirect) {
+            add(
+                MenuOption.TextInput(
+                    id = "client-host",
+                    title = "Host IP",
+                    value = state.client.host,
+                    onChange = vm::onHostChange,
+                    placeholder = "192.168.x.x or 10.6.0.x",
+                ),
+            )
+            add(
+                MenuOption.TextInput(
+                    id = "client-alt-host",
+                    title = "Alt IP",
+                    value = state.client.altHost,
+                    onChange = vm::onAltHostChange,
+                    placeholder = "optional — e.g. WireGuard 10.6.0.x",
+                    supporting = "Tried when Host IP is unreachable.",
+                    isError = state.client.altHost.isNotBlank() &&
+                        !HostAddresses.looksLikeIp(state.client.altHost),
+                ),
+            )
+        } else {
+            addAll(vpnOptions(state.client, vm))
+        }
         add(
             MenuOption.PasswordInput(
                 id = "client-password",
@@ -74,7 +92,8 @@ object ClientSpec : SectionSpec {
         if (state.client.discoveryStatus.isNotBlank()) {
             add(small("client-discovery", state.client.discoveryStatus))
         }
-        if (state.client.discoveredHosts.isNotEmpty()) {
+        // Picking one sets Host IP, which only Direct uses.
+        if (state.client.connection.isDirect && state.client.discoveredHosts.isNotEmpty()) {
             add(
                 MenuOption.Pill(
                     id = "client-found-hosts",
@@ -140,6 +159,112 @@ object ClientSpec : SectionSpec {
             add(MenuOption.Custom("client-busy") { MenuBusyIndicator() })
         }
         add(small("client-status", state.status))
+    }
+}
+
+/** Fields for the connection types that go through WireGuard. */
+private fun vpnOptions(client: ClientState, vm: ClientViewModel): List<MenuOption> = buildList {
+    val connection = client.connection
+    add(
+        small(
+            "client-connection-hint",
+            when (connection.type) {
+                ConnectionType.Vpn443 -> "For Wi‑Fi that connects but breaks up the video."
+                ConnectionType.VpnTcp ->
+                    "For Wi‑Fi where port 443 still breaks up. Adds a little delay."
+                else -> "For playing away from home."
+            },
+        ),
+    )
+    add(
+        MenuOption.Action(
+            id = "client-connection-scan",
+            title = "Scan connection QR",
+            onRun = vm::requestConnectionQrScan,
+            style = MenuOption.Action.Style.Outlined,
+        ),
+    )
+    if (client.connectionNote.isNotBlank()) {
+        add(small("client-connection-note", client.connectionNote))
+    }
+    add(
+        MenuOption.TextInput(
+            id = "client-connection-host",
+            title = "Host VPN address",
+            value = connection.hostAddress,
+            onChange = vm::onConnectionHostChange,
+            placeholder = "10.x.x.x",
+            supporting = "Not its home address: the video would not arrive.",
+        ),
+    )
+    add(
+        MenuOption.TextInput(
+            id = "client-connection-tunnel",
+            title = "Tunnel name in WireGuard",
+            value = connection.tunnel,
+            onChange = vm::onConnectionTunnelChange,
+            supporting = "Exactly as WireGuard shows it.",
+        ),
+    )
+    if (connection.type == ConnectionType.VpnTcp) {
+        add(
+            MenuOption.TextInput(
+                id = "client-wstunnel-url",
+                title = "wstunnel address",
+                value = connection.wstunnelUrl,
+                onChange = vm::onWstunnelUrlChange,
+                placeholder = "wss://example.com:443",
+            ),
+        )
+        add(
+            MenuOption.PasswordInput(
+                id = "client-wstunnel-secret",
+                title = "wstunnel secret",
+                value = connection.wstunnelSecret,
+                onChange = vm::onWstunnelSecretChange,
+            ),
+        )
+    }
+    when (client.tunnelAccess) {
+        TunnelAccess.NotInstalled -> add(
+            small(
+                "client-tunnel-access",
+                "The WireGuard app is not installed. These types need it.",
+                MenuOption.Note.Emphasis.Error,
+            ),
+        )
+        TunnelAccess.NeedsPermission -> {
+            add(
+                small(
+                    "client-tunnel-access",
+                    "Turn the tunnel on in WireGuard yourself, or allow ArchStreamer to do it.",
+                ),
+            )
+            add(
+                MenuOption.Action(
+                    id = "client-tunnel-allow",
+                    title = "Allow switching tunnels",
+                    onRun = vm::requestTunnelPermission,
+                    style = MenuOption.Action.Style.Tonal,
+                ),
+            )
+        }
+        TunnelAccess.Allowed -> add(
+            small(
+                "client-tunnel-access",
+                "Switching also needs Allow remote control apps, in WireGuard's Advanced settings.",
+            ),
+        )
+    }
+    if (client.tunnelAccess != TunnelAccess.NotInstalled) {
+        add(
+            MenuOption.Action(
+                id = "client-open-wireguard",
+                title = "Open WireGuard",
+                onRun = vm::openWireGuard,
+                style = MenuOption.Action.Style.Text,
+            ),
+        )
     }
 }
 
@@ -1023,7 +1148,7 @@ object SessionSpec : SectionSpec {
             )
         } else {
             add(header("session-title", "Host connection"))
-            add(small("session-host", "Connected · ${state.client.host}"))
+            add(small("session-host", "Connected · ${state.client.route.primary}"))
         }
         add(
             MenuOption.Action(

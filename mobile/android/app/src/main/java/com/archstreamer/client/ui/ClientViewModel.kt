@@ -11,6 +11,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.archstreamer.client.AndroidDeviceProfile
 import com.archstreamer.client.SessionKeepAliveService
+import com.archstreamer.client.connection.ConnectionSettings
+import com.archstreamer.client.connection.ConnectionStore
+import com.archstreamer.client.connection.ConnectionType
+import com.archstreamer.client.connection.HostConnection
+import com.archstreamer.client.connection.WireGuardTunnels
+import com.archstreamer.client.connection.WstunnelProcess
 import com.archstreamer.client.clientInputPolicyFor
 import com.archstreamer.client.cadence.CadenceControlsStore
 import com.archstreamer.client.media.RtpVideoPlayer
@@ -102,10 +108,21 @@ enum class NavSection(val title: String) {
 
 sealed interface ClientActivityEffect {
     data object LaunchPairQrScanner : ClientActivityEffect
+    data object LaunchConnectionQrScanner : ClientActivityEffect
+    data object RequestTunnelPermission : ClientActivityEffect
 }
 
 class ClientViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = application.getSharedPreferences(PREFS_NAME, Application.MODE_PRIVATE)
+    private val hostConnection = HostConnection(
+        tunnels = WireGuardTunnels(application),
+        carrier = WstunnelProcess(
+            binary = File(application.applicationInfo.nativeLibraryDir, WstunnelProcess.LIBRARY_NAME),
+            log = ClientFileLog::append,
+        ),
+        storage = ConnectionStore(prefs),
+        log = ClientFileLog::conn,
+    )
     /**
      * Opened on first use, which is never during construction.
      *
@@ -153,6 +170,7 @@ class ClientViewModel(application: Application) : AndroidViewModel(application) 
             client = ClientState(
                 host = host,
                 altHost = prefs.getString(KEY_ALT_HOST, "").orEmpty(),
+                connection = hostConnection.load(),
             ),
             remote = RemoteState(
                 sshHost = prefs.getString(KEY_REMOTE_SSH_HOST, "").orEmpty(),
@@ -290,6 +308,7 @@ class ClientViewModel(application: Application) : AndroidViewModel(application) 
     private var heartbeatJob: Job? = null
     private var controlJob: Job? = null
     private var artJob: Job? = null
+    private var connectionSecretJob: Job? = null
     private var discoveryJob: Job? = null
     private var menuPauseJob: Job? = null
     private var overlayEditPauseJob: Job? = null
@@ -403,6 +422,12 @@ class ClientViewModel(application: Application) : AndroidViewModel(application) 
             val map = loadButtonMapDocument()
             withContext(Dispatchers.Main) { adoptStoredControls(overlays, map) }
         }
+        viewModelScope.launch {
+            val secret = withContext(Dispatchers.IO) { hostConnection.loadSecret() }
+            // Unless one was typed or scanned while the key store was opening.
+            updateConnection { if (wstunnelSecret.isEmpty()) copy(wstunnelSecret = secret) else this }
+        }
+        refreshTunnelAccess()
         viewModelScope.launch {
             var wasPlaying = false
             state.collect { snap ->
@@ -2202,6 +2227,77 @@ fun clearBackMenuChromeFocus() {
         updateClient { copy(altHost = value) }
     }
 
+    private fun updateConnection(change: ConnectionSettings.() -> ConnectionSettings) {
+        updateClient { copy(connection = connection.change()) }
+    }
+
+    private fun changeConnection(change: ConnectionSettings.() -> ConnectionSettings) {
+        updateConnection(change)
+        hostConnection.save(_state.value.client.connection)
+    }
+
+    /** Only remembers the choice: stepping through the list must not switch tunnels. */
+    fun onConnectionTypeChange(type: ConnectionType) {
+        changeConnection { copy(type = type) }
+        updateClient { copy(connectionNote = "") }
+        refreshTunnelAccess()
+    }
+
+    fun onConnectionHostChange(value: String) = changeConnection { copy(hostAddress = value) }
+
+    fun onConnectionTunnelChange(value: String) = changeConnection { withTunnel(value) }
+
+    fun onWstunnelUrlChange(value: String) = changeConnection { copy(wstunnelUrl = value) }
+
+    fun onWstunnelSecretChange(value: String) {
+        updateConnection { copy(wstunnelSecret = value) }
+        saveConnectionSecret(value)
+    }
+
+    private fun saveConnectionSecret(value: String) {
+        connectionSecretJob?.cancel()
+        connectionSecretJob = viewModelScope.launch(Dispatchers.IO) {
+            // Typing it saves once at the end, not once for each letter.
+            delay(SECRET_SAVE_DELAY_MS)
+            runCatching { hostConnection.saveSecret(value) }.onFailure {
+                updateClient { copy(connectionNote = "The secret could not be saved on this device.") }
+            }
+        }
+    }
+
+    fun requestConnectionQrScan() {
+        _activityEffects.tryEmit(ClientActivityEffect.LaunchConnectionQrScanner)
+    }
+
+    fun onConnectionScanResult(raw: String?) {
+        if (raw.isNullOrBlank()) {
+            updateClient { copy(connectionNote = "QR scan cancelled.") }
+            return
+        }
+        runCatching { ConnectionSettings.fromQr(raw, _state.value.client.connection) }
+            .onSuccess { scanned ->
+                changeConnection { scanned }
+                saveConnectionSecret(scanned.wstunnelSecret)
+                updateClient { copy(connectionNote = "Connection details saved.") }
+            }
+            .onFailure { error ->
+                updateClient { copy(connectionNote = "QR not used: ${error.message ?: error}") }
+            }
+    }
+
+    fun requestTunnelPermission() {
+        _activityEffects.tryEmit(ClientActivityEffect.RequestTunnelPermission)
+    }
+
+    fun refreshTunnelAccess() {
+        val access = hostConnection.tunnelAccess()
+        if (access != _state.value.client.tunnelAccess) updateClient { copy(tunnelAccess = access) }
+    }
+
+    fun openWireGuard() = hostConnection.openWireGuard()
+
+    private fun showStatus(text: String) = _state.update { it.copy(status = text) }
+
     fun selectDiscoveredHost(host: DiscoveredHost) {
         applyDiscoveredHost(host, userSelected = true)
     }
@@ -2997,7 +3093,7 @@ fun clearBackMenuChromeFocus() {
 
     fun changePasswordOnHost() {
         if (_state.value.busy) return
-        val host = _state.value.client.host.trim()
+        val host = _state.value.client.route.primary
         if (host.isEmpty()) {
             updateProfile { copy(passwordStatus = "Set a Host IP on the Client tab first.") }
             return
@@ -3097,48 +3193,35 @@ fun clearBackMenuChromeFocus() {
     fun sendLogsToHost() {
         if (_state.value.busy) return
         val snap = _state.value
-        val primary = snap.client.host.trim()
-        if (primary.isEmpty()) {
+        val route = snap.client.route
+        if (route.primary.isEmpty()) {
             updateSettings { copy(logSendStatus = "Set a Host IP on the Client tab first.") }
             return
         }
-        val alt = snap.client.altHost.trim()
-        if (alt.isNotEmpty() && !HostAddresses.looksLikeIp(alt)) {
-            updateSettings { copy(logSendStatus = "Alt IP must look like an IP address, or leave it blank.") }
+        route.problem()?.let { problem ->
+            updateSettings { copy(logSendStatus = problem) }
             return
         }
-        val candidates = HostAddresses.connectCandidates(primary, alt)
         val controlPort = snap.settings.controlPort.toIntOrNull() ?: Protocol.DEFAULT_CONTROL_PORT
         val sessions = (snap.settings.logSessions.toIntOrNull() ?: 3).coerceIn(1, 20)
         val username = sessionUsernameOrNull() ?: "android-client"
         _state.update { it.copy(busy = true, settings = it.settings.copy(logSendStatus = "Sending logs…")) }
-        ClientFileLog.append("Send logs requested ($sessions session(s)) → $primary:$controlPort")
+        ClientFileLog.append("Send logs requested ($sessions session(s)) → ${route.primary}:$controlPort")
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val text = ClientFileLog.extractLastSessions(sessions)
                     require(text.isNotEmpty()) { "client log is empty" }
-                    var lastError: Throwable? = null
-                    for ((index, host) in candidates.withIndex()) {
-                        try {
-                            return@runCatching ControlConnection(host, controlPort).use { conn ->
-                                conn.connect()
-                                conn.send(PacketCodec.clientLogBundle(username, sessions, text))
-                                when (val reply = conn.receive()) {
-                                    is IncomingPacket.Error -> reply.value.message
-                                    else -> "unexpected reply from host"
-                                }
-                            }
-                        } catch (err: Throwable) {
-                            lastError = err
-                            if (index >= candidates.lastIndex ||
-                                !HostAddresses.isReachabilityFailure(err)
-                            ) {
-                                throw err
+                    hostConnection.reachAsIs(route, controlPort, purpose = "send logs") { host ->
+                        ControlConnection(host, controlPort).use { conn ->
+                            conn.connect()
+                            conn.send(PacketCodec.clientLogBundle(username, sessions, text))
+                            when (val reply = conn.receive()) {
+                                is IncomingPacket.Error -> reply.value.message
+                                else -> "unexpected reply from host"
                             }
                         }
-                    }
-                    throw lastError ?: IllegalStateException("Send logs failed")
+                    }.value
                 }
             }
             result.fold(
@@ -3284,7 +3367,7 @@ fun clearBackMenuChromeFocus() {
         }
         pairRelayJob?.cancel()
         pairRelayJob = null
-        val relayHost = _state.value.client.host.trim()
+        val relayHost = _state.value.client.route.primary
         val relayPort = _state.value.settings.controlPort.toIntOrNull() ?: Protocol.DEFAULT_CONTROL_PORT
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
@@ -3425,7 +3508,7 @@ fun clearBackMenuChromeFocus() {
     }
 
     private fun pushPairFormsViaRelay(target: PairTarget, profile: PairProfile): String {
-        val relayHost = target.relayHost.ifBlank { _state.value.client.host.trim() }
+        val relayHost = target.relayHost.ifBlank { _state.value.client.route.primary }
         val relayPort = if (target.relayPort in 1..65535) {
             target.relayPort
         } else {
@@ -4023,19 +4106,12 @@ fun clearBackMenuChromeFocus() {
 
     fun connect() {
         val snap = _state.value
-        val primary = snap.client.host.trim()
-        val altDraft = snap.client.altHost.trim()
-        if (primary.isBlank()) {
-            _state.update { it.copy(status = "Host IP is required.") }
+        val route = snap.client.route
+        route.problem()?.let { problem ->
+            showStatus(problem)
             return
         }
-        if (altDraft.isNotEmpty() && !HostAddresses.looksLikeIp(altDraft)) {
-            _state.update {
-                it.copy(status = "Alt IP must look like an IP address (e.g. 10.6.0.2), or leave it blank.")
-            }
-            return
-        }
-        val candidates = HostAddresses.connectCandidates(primary, altDraft)
+        val primary = route.primary
         val port = snap.settings.controlPort.toIntOrNull() ?: Protocol.DEFAULT_CONTROL_PORT
         val sessionUser = sessionUsernameOrNull()
         if (sessionUser == null && snap.client.password.isNotEmpty()) {
@@ -4047,66 +4123,50 @@ fun clearBackMenuChromeFocus() {
         // Persist primary host/ports only. Alt is owned by onAltHostChange.
         // Username is owned by onUsernameChange — never overwrite with a blank field.
         prefs.edit()
-            .putString(KEY_HOST, primary)
+            .apply { if (route.isDirect) putString(KEY_HOST, primary) }
             .putString(KEY_CONTROL_PORT, snap.settings.controlPort)
             .putString(KEY_INPUT_PORT, snap.settings.inputPort)
             .apply()
 
         viewModelScope.launch {
-            _state.update { it.copy(busy = true, status = "Fetching catalog from $primary:$port…") }
+            val fetchingStatus = "Fetching catalog from $primary:$port…"
+            _state.update { it.copy(busy = true, status = fetchingStatus) }
             clearLobbyPresence()
             val username = sessionUser
             val password = snap.client.password
             runCatching {
-                withContext(Dispatchers.IO) {
-                    val knownRev = snap.games.catalogRevision
-                    val knownGames = snap.games.catalogCacheGames.ifEmpty { snap.games.items }
-                    var lastError: Throwable? = null
-                    for ((index, host) in candidates.withIndex()) {
-                        if (index > 0) {
-                            withContext(Dispatchers.Main) {
-                                _state.update {
-                                    it.copy(status = "Host IP unreachable; trying Alt IP $host:$port…")
-                                }
-                            }
-                            ClientFileLog.conn("connect fallback primary=$primary → alt=$host")
-                        }
-                        try {
-                            val result = if (password.isNotEmpty() && username != null) {
-                                CatalogFetcher.fetchAndHoldPresence(
-                                    host,
-                                    port,
-                                    username,
-                                    password,
-                                    knownRevision = knownRev,
-                                    knownGames = knownGames,
-                                    knownBlocksRevision = snap.games.blocksRevision,
-                                    knownBlockedIds = snap.games.blockedGameIds,
-                                )
-                            } else {
-                                CatalogFetcher.fetch(
-                                    host,
-                                    port,
-                                    knownRevision = knownRev,
-                                    knownGames = knownGames,
-                                ) to null
-                            }
-                            return@withContext Triple(host, result.first, result.second)
-                        } catch (err: Throwable) {
-                            lastError = err
-                            val canFallback = index < candidates.lastIndex &&
-                                HostAddresses.isReachabilityFailure(err)
-                            if (!canFallback) {
-                                throw err
-                            }
-                            ClientFileLog.conn(
-                                "connect failed $host:$port (${err.message ?: err}); will try Alt IP",
-                            )
-                        }
+                val knownRev = snap.games.catalogRevision
+                val knownGames = snap.games.catalogCacheGames.ifEmpty { snap.games.items }
+                hostConnection.reach(
+                    route,
+                    port,
+                    purpose = "connect",
+                    working = fetchingStatus,
+                    fallback = { "Host IP unreachable; trying Alt IP $it:$port…" },
+                    status = ::showStatus,
+                ) { host ->
+                    if (password.isNotEmpty() && username != null) {
+                        CatalogFetcher.fetchAndHoldPresence(
+                            host,
+                            port,
+                            username,
+                            password,
+                            knownRevision = knownRev,
+                            knownGames = knownGames,
+                            knownBlocksRevision = snap.games.blocksRevision,
+                            knownBlockedIds = snap.games.blockedGameIds,
+                        )
+                    } else {
+                        CatalogFetcher.fetch(
+                            host,
+                            port,
+                            knownRevision = knownRev,
+                            knownGames = knownGames,
+                        ) to null
                     }
-                    throw lastError ?: IllegalStateException("Connect failed")
                 }
-            }.onSuccess { (host, catalog, presence) ->
+            }.onSuccess { (host, fetched) ->
+                val (catalog, presence) = fetched
                 lobbyPresence = presence
                 // Presence means the host took this name with its password: it is a profile
                 // now, and only now may it keep controls of its own.
@@ -4116,7 +4176,7 @@ fun clearBackMenuChromeFocus() {
                 }
                 ClientFileLog.append("Catalog loaded: ${catalog.games.size} games from $host:$port")
                 if (inputPolicy().closeMenuRailWhenEnteringGames) menuDrawerOpen = false
-                val recentIds = loadRecentGameIds(host, snap.settings.controlPort)
+                val recentIds = loadRecentGameIds(route.recentsHost(host), snap.settings.controlPort)
                 val expanded = if (recentIds.any { id -> catalog.games.any { it.id == id } }) {
                     setOf(RECENT_GROUP)
                 } else {
@@ -4227,21 +4287,11 @@ fun clearBackMenuChromeFocus() {
 
     fun startGame(game: GameInfo) {
         var snap = _state.value
-        val primary = snap.client.host.trim()
-        val altDraft = snap.client.altHost.trim()
-        if (primary.isBlank()) {
-            _state.update {
-                it.copy(status = "Host IP is required.", section = NavSection.Client)
-            }
+        val route = snap.client.route
+        route.problem()?.let { problem ->
+            _state.update { it.copy(status = problem, section = NavSection.Client) }
             return
         }
-        if (altDraft.isNotEmpty() && !HostAddresses.looksLikeIp(altDraft)) {
-            _state.update {
-                it.copy(status = "Alt IP must look like an IP address (e.g. 10.6.0.2), or leave it blank.", section = NavSection.Client)
-            }
-            return
-        }
-        val candidates = HostAddresses.connectCandidates(primary, altDraft)
         val controlPort = snap.settings.controlPort.toIntOrNull() ?: Protocol.DEFAULT_CONTROL_PORT
         val inputPort = snap.settings.inputPort.toIntOrNull() ?: Protocol.DEFAULT_INPUT_PORT
         val username = sessionUsernameOrNull()
@@ -4285,64 +4335,50 @@ fun clearBackMenuChromeFocus() {
                     val pads = PhysicalGamepad.connectedPads()
                     val usePad = preferPhysical && pads.isNotEmpty()
                     val pad = pads.firstOrNull()
-                    var lastError: Throwable? = null
-                    for ((index, host) in candidates.withIndex()) {
-                        if (index > 0) {
-                            withContext(Dispatchers.Main) {
-                                _state.update {
-                                    it.copy(status = "Host IP unreachable; joining via Alt IP $host…")
+                    hostConnection.reach(
+                        route,
+                        controlPort,
+                        purpose = "join",
+                        working = startingStatus,
+                        fallback = { "Host IP unreachable; joining via Alt IP $it…" },
+                        status = ::showStatus,
+                    ) { host ->
+                        SessionJoiner.join(
+                            host,
+                            controlPort,
+                            inputPort,
+                            username,
+                            password,
+                            game,
+                            sessionMode = sessionMode,
+                            receiveAudio = snap.stream.receiveAudio,
+                            displayLayout = DisplayLayoutPreference.Landscape.id,
+                            controllerName = if (usePad) {
+                                pad?.name ?: "Android Gamepad"
+                            } else {
+                                "Android Touch Pad"
+                            },
+                            controllerGuid = if (usePad) {
+                                pad?.descriptor ?: "android-pad-0"
+                            } else {
+                                "android-touch-0"
+                            },
+                            knownCatalogRevision = snap.games.catalogRevision,
+                            knownBlocksRevision = snap.games.blocksRevision,
+                            device = clientDeviceCapabilities(),
+                            onPasswordChangeRequired = {
+                                val latch = java.util.concurrent.CountDownLatch(1)
+                                passwordChangeLatch = latch
+                                passwordChangeResult = ""
+                                updateProfile { copy(forcePasswordChange = true, forcePasswordDraft = "", forcePasswordConfirm = "", passwordStatus = "Host requires a new password.") }
+                                latch.await()
+                                passwordChangeLatch = null
+                                passwordChangeResult.also {
+                                    require(it.isNotEmpty()) { "password change cancelled" }
                                 }
-                            }
-                            ClientFileLog.conn("join fallback primary=$primary → alt=$host")
-                        }
-                        try {
-                            val joined = SessionJoiner.join(
-                                host,
-                                controlPort,
-                                inputPort,
-                                username,
-                                password,
-                                game,
-                                sessionMode = sessionMode,
-                                receiveAudio = snap.stream.receiveAudio,
-                                displayLayout = DisplayLayoutPreference.Landscape.id,
-                                controllerName = if (usePad) {
-                                    pad?.name ?: "Android Gamepad"
-                                } else {
-                                    "Android Touch Pad"
-                                },
-                                controllerGuid = if (usePad) {
-                                    pad?.descriptor ?: "android-pad-0"
-                                } else {
-                                    "android-touch-0"
-                                },
-                                knownCatalogRevision = snap.games.catalogRevision,
-                                knownBlocksRevision = snap.games.blocksRevision,
-                                device = clientDeviceCapabilities(),
-                                onPasswordChangeRequired = {
-                                    val latch = java.util.concurrent.CountDownLatch(1)
-                                    passwordChangeLatch = latch
-                                    passwordChangeResult = ""
-                                    updateProfile { copy(forcePasswordChange = true, forcePasswordDraft = "", forcePasswordConfirm = "", passwordStatus = "Host requires a new password.") }
-                                    latch.await()
-                                    passwordChangeLatch = null
-                                    passwordChangeResult.also {
-                                        require(it.isNotEmpty()) { "password change cancelled" }
-                                    }
-                                },
-                            )
-                            return@withContext host to joined
-                        } catch (err: Throwable) {
-                            lastError = err
-                            val canFallback = index < candidates.lastIndex &&
-                                HostAddresses.isReachabilityFailure(err)
-                            if (!canFallback) throw err
-                            ClientFileLog.conn(
-                                "join failed $host:$controlPort (${err.message ?: err}); will try Alt IP",
-                            )
-                        }
+                            },
+                        )
                     }
-                    throw lastError ?: IllegalStateException("Join failed")
                 }
             }.onSuccess { (host, joined) ->
                 session = joined
@@ -4364,7 +4400,11 @@ fun clearBackMenuChromeFocus() {
                 sessionFamily = OverlaySystemFamily.fromSystemKey(game.systemKey)
                 val profile = profileFor(sessionFamily)
                 val mapProfile = mapProfileFor(sessionFamily)
-                val recentIds = rememberRecentGame(game.id, host, snap.settings.controlPort)
+                val recentIds = rememberRecentGame(
+                    game.id,
+                    route.recentsHost(host),
+                    snap.settings.controlPort,
+                )
                 val mediaHint = run {
                     val video = joined.videoPlayer
                     val audio = joined.audioPlayer
@@ -4391,7 +4431,7 @@ fun clearBackMenuChromeFocus() {
                         playing = true,
                         section = NavSection.Games,
                         status = "Playing ${game.title()}",
-                        client = it.client.copy(host = host),
+                        client = it.client.copy(host = route.hostAfterReaching(host)),
                         games = it.games.copy(
                             recentGameIds = recentIds,
                             reconnectHintGameId = null,
@@ -5044,6 +5084,9 @@ fun clearBackMenuChromeFocus() {
         pairListenSession = null
         endSession(sendLeave = true, waitMs = 700)
         SessionKeepAliveService.stop(getApplication())
+        // Only undoes what a VPN type set up. A tunnel left on would keep the home
+        // network's addresses away from Wi-Fi.
+        hostConnection.release()
         super.onCleared()
     }
 
@@ -5098,6 +5141,7 @@ fun clearBackMenuChromeFocus() {
         /** Pre-username Recents key prefix (migrated on first read for a profile). */
         private const val KEY_RECENT_LEGACY_PREFIX = "recent_games_"
         private const val MAX_DISCOVERY_SEEDS = 6
+        private const val SECRET_SAVE_DELAY_MS = 400L
         private const val MAX_RECENT_GAMES = 8
         /** Wait for drawer settle; coalesce flash Open→Closed before poking the host. */
         private const val MENU_PAUSE_DEBOUNCE_MS = 250L

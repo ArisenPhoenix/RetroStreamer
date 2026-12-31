@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import com.archstreamer.client.connection.WireGuardTunnels
 import com.archstreamer.client.net.ClientFileLog
 import com.archstreamer.client.ui.ArchStreamerApp
 import com.archstreamer.client.ui.ClientActivityEffect
@@ -54,6 +55,22 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ScanContract()) { result ->
             viewModel.onPairScanResult(result.contents)
         }
+
+    private val connectionQrScanner =
+        registerForActivityResult(ScanContract()) { result ->
+            viewModel.onConnectionScanResult(result.contents)
+        }
+
+    private val tunnelPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            viewModel.refreshTunnelAccess()
+        }
+
+    override fun onResume() {
+        super.onResume()
+        // WireGuard may have been installed, or the permission changed in Android's settings.
+        viewModel.refreshTunnelAccess()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -105,14 +122,13 @@ class MainActivity : ComponentActivity() {
                     viewModel.activityEffects.collect { effect ->
                         when (effect) {
                             ClientActivityEffect.LaunchPairQrScanner -> {
-                                pairQrScanner.launch(
-                                    ScanOptions().apply {
-                                        setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                                        setPrompt("Scan ArchStreamer form-sync QR")
-                                        setBeepEnabled(false)
-                                        setOrientationLocked(false)
-                                    },
-                                )
+                                pairQrScanner.launch(qrScan("Scan ArchStreamer form-sync QR"))
+                            }
+                            ClientActivityEffect.LaunchConnectionQrScanner -> {
+                                connectionQrScanner.launch(qrScan("Scan ArchStreamer connection QR"))
+                            }
+                            ClientActivityEffect.RequestTunnelPermission -> {
+                                tunnelPermission.launch(WireGuardTunnels.PERMISSION)
                             }
                         }
                     }
@@ -144,6 +160,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun qrScan(prompt: String) = ScanOptions().apply {
+        setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+        setPrompt(prompt)
+        setBeepEnabled(false)
+        setOrientationLocked(false)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

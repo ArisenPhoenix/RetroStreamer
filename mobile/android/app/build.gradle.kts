@@ -1,3 +1,7 @@
+import java.net.URI
+import java.security.MessageDigest
+import javax.inject.Inject
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -77,9 +81,60 @@ android {
     }
 
     packaging {
+        jniLibs {
+            // wstunnel is a program, so it has to be a file on disk to be run.
+            useLegacyPackaging = true
+            keepDebugSymbols += "**/libwstunnel.so"
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+    }
+}
+
+/** Downloads the official wstunnel build that VPN over TCP runs, and checks it. */
+abstract class FetchWstunnel @Inject constructor(
+    private val archives: ArchiveOperations,
+    private val files: FileSystemOperations,
+) : DefaultTask() {
+    @get:Input abstract val version: Property<String>
+    @get:Input abstract val sha256: Property<String>
+    @get:OutputDirectory abstract val jniLibs: DirectoryProperty
+    @get:OutputDirectory abstract val assets: DirectoryProperty
+
+    @TaskAction
+    fun fetch() {
+        val name = "wstunnel_${version.get()}_android_arm64.tar.gz"
+        val url = "https://github.com/erebe/wstunnel/releases/download/v${version.get()}/$name"
+        val bytes = URI(url).toURL().openStream().use { it.readBytes() }
+        val actual = MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+        check(actual == sha256.get()) { "$name has checksum $actual, expected ${sha256.get()}" }
+        val archive = temporaryDir.resolve(name).apply { writeBytes(bytes) }
+        files.sync {
+            from(archives.tarTree(archives.gzip(archive))) { include("wstunnel") }
+            eachFile { path = "arm64-v8a/libwstunnel.so" }
+            includeEmptyDirs = false
+            into(jniLibs)
+        }
+        files.sync {
+            from(archives.tarTree(archives.gzip(archive))) { include("LICENSE") }
+            eachFile { path = "licenses/wstunnel.txt" }
+            includeEmptyDirs = false
+            into(assets)
+        }
+    }
+}
+
+val fetchWstunnel = tasks.register<FetchWstunnel>("fetchWstunnel") {
+    version = "11.1.0"
+    sha256 = "6f00cc63740f1602168e5d6a5b0bc5dab6bbe77ef613e2b11fe68f881641ce7f"
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(fetchWstunnel, FetchWstunnel::jniLibs)
+        variant.sources.assets?.addGeneratedSourceDirectory(fetchWstunnel, FetchWstunnel::assets)
     }
 }
 

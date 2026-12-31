@@ -183,7 +183,7 @@ ClientInfo client_info_for(ClientId client_id, const ClientHello& hello);
 std::string session_client_label(const SessionClientConnection& client);
 std::uint64_t make_udp_session_token();
 SessionClientConnection make_session_client(ClientId client_id, ClientHello hello, TcpStream stream);
-PacketPayload receive_control_payload(TcpStream& stream);
+PacketPayload receive_control_payload(TcpStream& stream, const std::function<bool()>& should_stop = {});
 /**
  * Next packet from a client in a running session. A connection that closed,
  * reset or sent something unreadable is closed and gives nullopt; it never

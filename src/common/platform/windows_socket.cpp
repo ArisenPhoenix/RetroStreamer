@@ -143,6 +143,15 @@ bool WindowsTcpStream::peer_closed() const {
 }
 
 bool WindowsTcpStream::readable() const {
+    return readable_within(std::chrono::milliseconds(0));
+}
+
+void WindowsTcpStream::set_send_timeout(std::chrono::milliseconds timeout) {
+    const auto value = static_cast<DWORD>(timeout.count());
+    setsockopt(socket_, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&value), sizeof(value));
+}
+
+bool WindowsTcpStream::readable_within(std::chrono::milliseconds timeout) const {
     if (socket_ == INVALID_SOCKET) {
         return false;
     }
@@ -152,6 +161,8 @@ bool WindowsTcpStream::readable() const {
     FD_SET(socket_, &read_fds);
 
     timeval tv{};
+    tv.tv_sec = static_cast<long>(timeout.count() / 1000);
+    tv.tv_usec = static_cast<long>((timeout.count() % 1000) * 1000);
     const int ready = select(0, &read_fds, nullptr, nullptr, &tv);
     return ready > 0;
 }
@@ -175,8 +186,8 @@ bool WindowsTcpStream::read_all(std::uint8_t* data, std::size_t size, const std:
     while (read_count < size) {
         if (should_stop) {
             if (should_stop()) throw std::runtime_error("client stopped");
-            if (!readable()) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            if (!open()) throw std::runtime_error("TCP stream is closed");
+            if (!readable_within(std::chrono::milliseconds(25))) {
                 continue;
             }
         }

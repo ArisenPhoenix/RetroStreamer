@@ -5,10 +5,14 @@
 #include "host/catalog/save_users.hpp"
 #include "host/emulators/save_profile.hpp"
 
+#include <mutex>
 #include <stdexcept>
 
 namespace archstreamer {
 namespace {
+
+// Several clients can log in at once, and each login reads and writes the same files.
+std::mutex credentials_mutex;
 
 std::shared_ptr<cadence::RuntimeStore> cadence_store() {
     return cadence::make_runtime_store();
@@ -63,6 +67,7 @@ UserAuthResult verify_or_create_on_hello(
     const std::string& username,
     const std::string& password,
     bool allow_new_users) {
+    std::lock_guard lock(credentials_mutex);
     return verify_or_create_on_hello(
         *cadence_store(), save_root, username, password, allow_new_users);
 }
@@ -128,6 +133,7 @@ std::string user_auth_error(UserAuthResult result) {
 ErrorPacket apply_password_change(
     const std::filesystem::path& save_root,
     const PasswordChange& change) {
+    std::lock_guard lock(credentials_mutex);
     const auto root =
         save_root.empty() ? default_save_profile_root() : save_root;
     auto store = cadence_store();
@@ -157,7 +163,8 @@ void authenticate_client_hello(
     TcpStream& stream,
     const std::filesystem::path& save_root,
     ClientHello& hello,
-    bool allow_new_users) {
+    bool allow_new_users,
+    const std::function<bool()>& should_stop) {
     const auto result = verify_or_create_on_hello(
         save_root, hello.username, hello.password, allow_new_users);
     if (result == UserAuthResult::RejectedNewUser || result == UserAuthResult::Rejected) {
@@ -169,7 +176,7 @@ void authenticate_client_hello(
 
     stream.send_packet(serialize_packet(PasswordChangeRequired{}));
 
-    const auto packet = stream.receive_packet();
+    const auto packet = stream.receive_packet(should_stop);
     if (!packet.has_value()) {
         throw std::runtime_error("disconnected while waiting for password change");
     }

@@ -5,6 +5,7 @@
 #include "host/admin/host_app_config.hpp"
 #include "host/session/host_session_hub.hpp"
 #include "host/input/input_router_demux.hpp"
+#include "host/lobby/control_accept.hpp"
 #include "host/input/network_input_receiver.hpp"
 #include "host/session/manager.hpp"
 #include "host/session/types.hpp"
@@ -93,7 +94,7 @@ private:
     void prepare_runtime();
     void shutdown_runtime();
     void poll_connected_bucket();
-    void accept_once();
+    void accept_waiting(ControlHandshakes& handshakes);
     void handle_presence(ControlClientConnection client);
     void handle_hello(TcpStream stream, ClientHello hello);
     void enqueue_command(LobbyCommand command);

@@ -31,10 +31,16 @@ public:
     const std::string& peer_address() const;
     bool peer_closed() const;
     bool readable() const;
+    /**
+     * Sending throws once the peer has taken nothing for this long. Zero, the default, waits
+     * until the system gives the connection up, which can take a quarter of an hour.
+     */
+    void set_send_timeout(std::chrono::milliseconds timeout);
 
 private:
     void write_all(const std::uint8_t* data, std::size_t size);
     bool read_all(std::uint8_t* data, std::size_t size, const std::function<bool()>& should_stop);
+    bool readable_within(std::chrono::milliseconds timeout) const;
     void close_if_open();
 
     int fd_ = -1;

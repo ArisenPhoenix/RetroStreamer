@@ -59,8 +59,8 @@ SessionClientConnection make_session_client(ClientId client_id, ClientHello hell
     };
 }
 
-PacketPayload receive_control_payload(TcpStream& stream) {
-    const auto packet = stream.receive_packet();
+PacketPayload receive_control_payload(TcpStream& stream, const std::function<bool()>& should_stop) {
+    const auto packet = stream.receive_packet(should_stop);
     if (!packet.has_value()) {
         throw std::runtime_error("control client disconnected");
     }

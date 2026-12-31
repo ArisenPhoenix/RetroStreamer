@@ -2,7 +2,6 @@
 
 #include "host/user/controls_db_sync.hpp"
 #include "host/admin/host_runner_process.hpp"
-#include "host/lobby/control_accept.hpp"
 #include "host/video/capture_launch_environment.hpp"
 #include "host/admin/save_active_sessions.hpp"
 #include "host/session/lobby.hpp"
@@ -247,7 +246,10 @@ void Lobby::poll_connected_bucket() {
         publish_connected(client);
         try {
             while (client.stream.readable()) {
-                const auto packet = client.stream.receive_packet();
+                // The rest of a packet follows its start, unless the client is gone.
+                const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+                const auto packet = client.stream.receive_packet(
+                    [until] { return std::chrono::steady_clock::now() > until; });
                 if (!packet.has_value()) {
                     erase_connected_at(i);
                     goto next_connected;
@@ -484,35 +486,41 @@ ActiveSessionInfo Lobby::active_session_info() const {
     return info;
 }
 
-void Lobby::accept_once() {
-    auto accepted = try_accept_control_hello(
-        *listener_,
-        config_.game_list,
-        art_root_,
-        [this] { return active_session_info(); },
-        config_.host_config.save_root,
-        config_.host_config.allow_new_users);
-
-    if (!accepted.has_value()) {
-        return;
-    }
-    if (accepted->presence.has_value()) {
-        handle_presence(std::move(*accepted->presence));
-        return;
-    }
-    if (accepted->client.has_value()) {
-        handle_hello(
-            std::move(accepted->client->stream),
-            std::move(accepted->client->hello));
+void Lobby::accept_waiting(ControlHandshakes& handshakes) {
+    for (auto& accepted : handshakes.poll()) {
+        try {
+            if (accepted.presence.has_value()) {
+                handle_presence(std::move(*accepted.presence));
+            } else if (accepted.client.has_value()) {
+                handle_hello(
+                    std::move(accepted.client->stream),
+                    std::move(accepted.client->hello));
+            }
+        } catch (const std::exception& error) {
+            std::cerr << "Host lobby error (staying up): " << error.what() << '\n';
+        }
     }
 }
 
 void Lobby::thread_main() {
+    // Its threads end before the listener and the sessions they ask about.
+    ControlHandshakes handshakes(
+        *listener_,
+        [this](TcpStream stream, const std::function<bool()>& should_stop) {
+            return talk_to_control_client(
+                std::move(stream),
+                config_.game_list,
+                art_root_,
+                [this] { return active_session_info(); },
+                config_.host_config.save_root,
+                config_.host_config.allow_new_users,
+                should_stop);
+        });
     while (!stop_requested_.load() &&
            !(config_.should_stop && config_.should_stop())) {
         try {
             poll_connected_bucket();
-            accept_once();
+            accept_waiting(handshakes);
         } catch (const std::exception& error) {
             if (stop_requested_.load() ||
                 (config_.should_stop && config_.should_stop())) {

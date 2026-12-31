@@ -133,6 +133,17 @@ bool PosixTcpStream::peer_closed() const {
 }
 
 bool PosixTcpStream::readable() const {
+    return readable_within(std::chrono::milliseconds(0));
+}
+
+void PosixTcpStream::set_send_timeout(std::chrono::milliseconds timeout) {
+    timeval tv{};
+    tv.tv_sec = static_cast<time_t>(timeout.count() / 1000);
+    tv.tv_usec = static_cast<suseconds_t>((timeout.count() % 1000) * 1000);
+    setsockopt(fd_, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+}
+
+bool PosixTcpStream::readable_within(std::chrono::milliseconds timeout) const {
     if (fd_ < 0) {
         return false;
     }
@@ -142,6 +153,8 @@ bool PosixTcpStream::readable() const {
     FD_SET(fd_, &read_fds);
 
     timeval tv{};
+    tv.tv_sec = static_cast<time_t>(timeout.count() / 1000);
+    tv.tv_usec = static_cast<suseconds_t>((timeout.count() % 1000) * 1000);
     const int ready = select(fd_ + 1, &read_fds, nullptr, nullptr, &tv);
     return ready > 0;
 }
@@ -168,8 +181,8 @@ bool PosixTcpStream::read_all(std::uint8_t* data, std::size_t size, const std::f
     while (read_count < size) {
         if (should_stop) {
             if (should_stop()) throw std::runtime_error("client stopped");
-            if (!readable()) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            if (!open()) throw std::runtime_error("TCP stream is closed");
+            if (!readable_within(std::chrono::milliseconds(25))) {
                 continue;
             }
         }

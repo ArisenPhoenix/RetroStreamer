@@ -4,6 +4,7 @@
 #include "common/platform/default_platform.hpp"
 
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <string_view>
 
@@ -73,7 +74,8 @@ void authenticate_client_hello(
     TcpStream& stream,
     const std::filesystem::path& save_root,
     ClientHello& hello,
-    bool allow_new_users = false);
+    bool allow_new_users = false,
+    const std::function<bool()>& should_stop = {});
 
 /** Handle a standalone PasswordChange side-channel (Profile change anytime). */
 ErrorPacket acknowledge_password_change(

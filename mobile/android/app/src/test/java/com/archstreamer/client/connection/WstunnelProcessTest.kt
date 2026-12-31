@@ -55,6 +55,17 @@ class WstunnelProcessTest {
     }
 
     @Test
+    fun `it is told to recover soon from a change of network`() {
+        runs("echo \"args \$*\"; exec sleep 30")
+        process.start("wss://vpn.example.com:443", "s3cret")
+
+        waitUntil { log.any { it.contains("args") } }
+        val options = log.first { it.contains("args") }.substringAfter(" client ", "")
+        assertTrue(options.contains("--connection-retry-max-backoff 10s"))
+        assertTrue(options.contains("--websocket-ping-frequency 5s"))
+    }
+
+    @Test
     fun `it keeps running for the same server and restarts for another`() {
         runs("echo run; exec sleep 30")
         process.start("wss://a.example.com:443", "x")

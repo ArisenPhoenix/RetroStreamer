@@ -89,9 +89,14 @@ class WstunnelProcess(
         private const val MAX_LOGGED_LINES = 20
         private const val MAX_LINE_LENGTH = 300
 
+        /**
+         * Left alone, wstunnel spends five minutes on one try to connect, and takes over a minute
+         * to notice a connection that died with the network it was on.
+         */
         fun command(binary: String, url: String, localPort: Int): List<String> = listOf(
             binary, "--log-lvl", "WARN", "client",
             "--dns-resolver", "system://0.0.0.0", "--dns-resolver-prefer-ipv4",
+            "--connection-retry-max-backoff", "10s", "--websocket-ping-frequency", "5s",
             "-L", "udp://127.0.0.1:$localPort:$SERVER_WIREGUARD?timeout_sec=0",
             url,
         )

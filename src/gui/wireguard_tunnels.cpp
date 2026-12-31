@@ -23,12 +23,15 @@
 #include <QTcpSocket>
 #include <QUdpSocket>
 
+#include "client/connection_settings.hpp"
 #include "common/platform/default_platform.hpp"
 #include "common/platform/paths.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
+#include <vector>
 
 namespace archstreamer::gui {
 namespace {
@@ -62,6 +65,49 @@ public:
         }
         CloseServiceHandle(manager);
         return running;
+    }
+
+    std::vector<std::string> in_the_way(const std::string& tunnel) override {
+        // Like the WireGuard app: one at a time, unless its administrator setting allows more.
+        // Tunnels to one server share an address, and Windows gives it to one adapter only.
+        DWORD several = 0;
+        DWORD size = sizeof(several);
+        if (RegGetValueW(
+                HKEY_LOCAL_MACHINE, L"Software\\WireGuard", L"MultipleSimultaneousTunnels",
+                RRF_RT_REG_DWORD, nullptr, &several, &size) == ERROR_SUCCESS && several != 0) {
+            return {};
+        }
+        const auto manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT | SC_MANAGER_ENUMERATE_SERVICE);
+        if (manager == nullptr) {
+            return {};
+        }
+        const auto prefix = QStringLiteral("WireGuardTunnel$");
+        std::vector<std::string> names;
+        std::vector<ENUM_SERVICE_STATUS_PROCESSW> found(1024);
+        DWORD resume = 0;
+        bool more = true;
+        while (more) {
+            DWORD needed = 0;
+            DWORD count = 0;
+            const auto bytes = static_cast<DWORD>(found.size() * sizeof(found.front()));
+            const bool done = EnumServicesStatusExW(
+                manager, SC_ENUM_PROCESS_INFO, SERVICE_WIN32, SERVICE_ACTIVE,
+                reinterpret_cast<BYTE*>(found.data()), bytes, &needed, &count, &resume, nullptr) != 0;
+            more = !done && GetLastError() == ERROR_MORE_DATA && count > 0;
+            for (DWORD i = 0; i < count; ++i) {
+                const auto service = QString::fromWCharArray(found[i].lpServiceName);
+                if (!service.startsWith(prefix, Qt::CaseInsensitive)) {
+                    continue;
+                }
+                // change() puts the name in a command line.
+                if (const auto name = service.mid(prefix.size()).toStdString();
+                    name != tunnel && is_tunnel_name(name)) {
+                    names.push_back(name);
+                }
+            }
+        }
+        CloseServiceHandle(manager);
+        return names;
     }
 
     std::string change(const std::string& on, const std::vector<std::string>& off) override {
@@ -159,6 +205,41 @@ public:
         return active.output.split(QLatin1Char('\n')).contains(name + QStringLiteral(":wireguard"));
     }
 
+    std::vector<std::string> in_the_way(const std::string& tunnel) override {
+        // NetworkManager runs any number at once, so only one with the same address matters.
+        // A wg-quick tunnel's address is in a file that only root can read.
+        const auto name = QString::fromStdString(tunnel);
+        const auto wanted = managed(name) ? addresses(name) : QStringList{};
+        if (wanted.isEmpty()) {
+            return {};
+        }
+        const auto active = run_command(
+            QStringLiteral("nmcli"),
+            {QStringLiteral("-t"), QStringLiteral("-e"), QStringLiteral("no"), QStringLiteral("-f"),
+             QStringLiteral("TYPE,FILENAME,NAME"), QStringLiteral("connection"), QStringLiteral("show"),
+             QStringLiteral("--active")});
+        const auto file_end = QStringLiteral(".nmconnection:");
+        std::vector<std::string> names;
+        for (const auto& line : active.output.split(QLatin1Char('\n'))) {
+            // One made up in /run stands for a wg-quick tunnel, which is not NetworkManager's
+            // to turn off.
+            const auto end = line.indexOf(file_end);
+            if (!line.startsWith(QStringLiteral("wireguard:")) || end < 0 ||
+                line.startsWith(QStringLiteral("wireguard:/run/"))) {
+                continue;
+            }
+            const auto other = line.mid(end + file_end.size());
+            if (other == name) {
+                continue;
+            }
+            const auto theirs = addresses(other);
+            if (std::any_of(wanted.begin(), wanted.end(), [&](const QString& one) { return theirs.contains(one); })) {
+                names.push_back(other.toStdString());
+            }
+        }
+        return names;
+    }
+
     std::string change(const std::string& on, const std::vector<std::string>& off) override {
         QStringList with_rights;
         for (const auto& tunnel : off) {
@@ -191,6 +272,19 @@ public:
     }
 
 private:
+    /** Without the prefix length. */
+    static QStringList addresses(const QString& name) {
+        const auto shown = run_command(
+            QStringLiteral("nmcli"),
+            {QStringLiteral("-g"), QStringLiteral("ipv4.addresses"), QStringLiteral("connection"),
+             QStringLiteral("show"), QStringLiteral("id"), name});
+        QStringList out;
+        for (const auto& one : shown.output.trimmed().split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            out << one.trimmed().section(QLatin1Char('/'), 0, 0);
+        }
+        return out;
+    }
+
     static bool managed(const QString& name) {
         const auto type = run_command(
             QStringLiteral("nmcli"),
@@ -233,10 +327,13 @@ public:
         log_path_ = (std::filesystem::path(archstreamer_cache_directory()) / "wstunnel.log").string();
         std::error_code ignored;
         std::filesystem::create_directories(archstreamer_cache_directory(), ignored);
+        // Left alone, wstunnel spends five minutes on one try to connect, and takes over a minute
+        // to notice a connection that died with the network it was on.
         // The secret goes through the environment, where other users cannot read it. At more
         // than WARN, wstunnel writes it to its log.
         process_.start(
-            {program.toStdString(), "--log-lvl", "WARN", "client", "--dns-resolver-prefer-ipv4", "-L",
+            {program.toStdString(), "--log-lvl", "WARN", "client", "--dns-resolver-prefer-ipv4",
+             "--connection-retry-max-backoff", "10s", "--websocket-ping-frequency", "5s", "-L",
              "udp://127.0.0.1:" + port + ":127.0.0.1:" + port + "?timeout_sec=0", url},
             {{"WSTUNNEL_HTTP_UPGRADE_PATH_PREFIX", secret}, {"NO_COLOR", "true"}},
             {},

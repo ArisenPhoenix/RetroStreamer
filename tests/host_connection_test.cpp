@@ -30,6 +30,8 @@ struct World {
     std::string refusal;
     std::string carrier_failure;
     std::string raised;
+    /** Tunnels the system would not leave on beside another. */
+    std::set<std::string> exclusive;
     bool host_at_home = true;
     bool host_on_vpn = true;
     std::set<std::thread::id> carrier_threads;
@@ -40,6 +42,13 @@ public:
     explicit FakeTunnels(World& world) : world_(world) {}
     std::string unavailable() override { return world_.unavailable; }
     bool is_on(const std::string& tunnel) override { return world_.on.contains(tunnel); }
+    std::vector<std::string> in_the_way(const std::string& tunnel) override {
+        std::vector<std::string> out;
+        for (const auto& name : world_.on) {
+            if (name != tunnel && world_.exclusive.contains(name)) out.push_back(name);
+        }
+        return out;
+    }
     std::string change(const std::string& on, const std::vector<std::string>& off) override {
         std::string event = "change";
         for (const auto& name : off) event += " -" + name;
@@ -208,6 +217,67 @@ void test_leaving_a_tunnel_turned_on_by_hand() {
     require(client.world.on.empty(), "once that tunnel is off");
 }
 
+void test_a_tunnel_nobody_told_us_about() {
+    using Events = std::vector<std::string>;
+    Client client;
+    client.world.known.insert("Mine");
+    client.world.exclusive = {"Mine"};
+    client.world.on = {"Mine", "Work"};
+    client.reach(ConnectionType::VpnTcp);
+    require(
+        client.world.events == Events{"carry", "change -Mine +HomeTCP"},
+        "what is in the way goes off in the same step, the rest stays");
+
+    client.world.events.clear();
+    client.world.on = {"Mine", "HomeTCP"};
+    client.reach(ConnectionType::VpnTcp);
+    require(client.world.events.empty(), "beside a tunnel that is on already, it is not in the way");
+}
+
+void test_a_failed_tunnel_leaves_the_users_own_on() {
+    Client client;
+    client.world.known = {"Mine"};
+    client.world.exclusive = {"Mine"};
+    client.world.on = {"Mine"};
+    const auto why = client.refused(ConnectionType::VpnTcp);
+    require(has(why, "did not turn on \"HomeTCP\""), "the first reason is given: " + why);
+    require(client.world.on == std::set<std::string>{"Mine"}, "the user's tunnel is back");
+
+    client.world.events.clear();
+    client.world.refusal = "You said no.";
+    (void)client.refused(ConnectionType::VpnTcp);
+    require(
+        client.world.events == std::vector<std::string>{"carry", "change -Mine +HomeTCP", "stop carrying"},
+        "one that never went off is left alone");
+
+    client.world.refusal.clear();
+    client.world.known.insert("HomeTCP");
+    client.world.host_on_vpn = false;
+    (void)client.refused(ConnectionType::VpnTcp);
+    require(client.world.on == std::set<std::string>{"HomeTCP"}, "a host that is off is no reason to go back");
+}
+
+void test_going_back_to_the_users_own_tunnel() {
+    using Events = std::vector<std::string>;
+    Client client;
+    client.world.known.insert("Mine");
+    client.world.exclusive = {"Mine"};
+    client.world.on = {"Mine"};
+    client.world.host_on_vpn = false;
+    auto done = client.switch_over(ConnectionType::Direct, ConnectionType::VpnTcp);
+    require(done.route.settings.type == ConnectionType::Direct && !done.problem.empty(), "it goes back");
+    require(
+        client.world.events == Events{"carry", "change -Mine +HomeTCP", "stop carrying", "change -HomeTCP +Mine"},
+        "to the tunnel Direct ran through");
+    require(client.world.on == std::set<std::string>{"Mine"}, "which is on again");
+    require(client.world.raised.empty(), "and is still the user's");
+
+    client.world.events.clear();
+    client.world.on.clear();
+    done = client.switch_over(ConnectionType::Direct, ConnectionType::VpnTcp);
+    require(client.world.on.empty(), "one from an earlier switch is not turned on");
+}
+
 void test_asking_before_the_game_is_interrupted() {
     Client client;
     client.world.on = {"HomeUDP"};
@@ -277,6 +347,9 @@ int main() {
         {"by hand", test_by_hand},
         {"switching", test_switching},
         {"left by hand", test_leaving_a_tunnel_turned_on_by_hand},
+        {"not told about", test_a_tunnel_nobody_told_us_about},
+        {"own stays on", test_a_failed_tunnel_leaves_the_users_own_on},
+        {"back to the user's", test_going_back_to_the_users_own_tunnel},
         {"asking first", test_asking_before_the_game_is_interrupted},
         {"carrier", test_carrier},
         {"cancel", test_cancel},

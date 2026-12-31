@@ -98,11 +98,16 @@ reach WireGuard, which still checks its own keys.
 ## Windows
 
 - Bundle `wstunnel.exe`. It needs no admin rights.
+- Run it with a 10 second limit on one try to connect, and a ping every 5 seconds. Its
+  defaults are 5 minutes and 30 seconds, so after a change of Wi-Fi it stayed stuck.
 - Start a tunnel with `wireguard /installtunnelservice <file>`, and stop it with
   `/uninstalltunnelservice <name>`. Both need admin rights, and asking each time is fine.
   The file is the encrypted copy that WireGuard keeps of an imported tunnel
   (`Data\Configurations\<name>.conf.dpapi`), so ArchStreamer never sees a key.
 - Starting one this way does not stop another, so the old one is stopped in the same step.
+  That includes one the user started in WireGuard: tunnels to one server share an address,
+  and Windows gives it to one adapter only. If the new one does not come on, theirs is
+  started again.
 - A tunnel is on when the service `WireGuardTunnel$<name>` runs. Anyone may ask that.
 - **Mobile hotspot:** with a commercial VPN on, Windows did not see an internet
   connection to share. These tunnels only carry the home networks (`AllowedIPs`), so

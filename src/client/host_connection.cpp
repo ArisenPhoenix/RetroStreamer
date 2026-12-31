@@ -1,5 +1,6 @@
 #include "client/host_connection.hpp"
 
+#include <algorithm>
 #include <exception>
 #include <future>
 #include <stdexcept>
@@ -126,6 +127,25 @@ void HostConnection::turn_off(const std::string& tunnel) {
     set_raised({});
 }
 
+void HostConnection::put_back() {
+    carrier_->stop();
+    std::vector<std::string> off;
+    if (const auto raised = hooks_.load_raised(); !raised.empty() && tunnels_->is_on(raised)) {
+        off.push_back(raised);
+    }
+    const std::string own = replaced_;
+    if (tunnels_->is_on(own) && off.empty()) {
+        return;
+    }
+    const auto failed = tunnels_->change(own, off);
+    if (!failed.empty() || !wait_until(timing_.tunnel_on, [&] { return tunnels_->is_on(own); })) {
+        throw std::runtime_error(
+            "The tunnel " + quoted(own) + " was turned off and did not come back. " +
+            (failed.empty() ? "Turn it on in WireGuard." : failed));
+    }
+    set_raised({});
+}
+
 void HostConnection::turn_on(const ConnectionSettings& settings, const Status& status) {
     const auto& tunnel = settings.tunnel();
     std::vector<std::string> others;
@@ -136,7 +156,8 @@ void HostConnection::turn_on(const ConnectionSettings& settings, const Status& s
             others.push_back(other);
         }
     }
-    if (tunnels_->is_on(tunnel) && others.empty()) {
+    const bool already_on = tunnels_->is_on(tunnel);
+    if (already_on && others.empty()) {
         return;
     }
 
@@ -146,6 +167,20 @@ void HostConnection::turn_on(const ConnectionSettings& settings, const Status& s
             throw std::runtime_error("The tunnel " + quoted(tunnel) + " was not turned on." + CheckName);
         }
         return;
+    }
+
+    if (!already_on) {
+        for (const auto& other : tunnels_->in_the_way(tunnel)) {
+            if (other != tunnel && std::find(others.begin(), others.end(), other) == others.end()) {
+                others.push_back(other);
+            }
+        }
+    }
+    const auto raised = hooks_.load_raised();
+    for (const auto& other : others) {
+        if (other != raised) {
+            replaced_ = other;
+        }
     }
 
     status("Turning on " + quoted(tunnel) + " in WireGuard…");
@@ -197,7 +232,19 @@ void HostConnection::get_onto(const HostRoute& route, std::uint16_t port, const 
 }
 
 void HostConnection::reach(const HostRoute& route, std::uint16_t port, const Status& status) {
-    run_on_worker([&] { get_onto(route, port, status); });
+    run_on_worker([&] {
+        replaced_.clear();
+        try {
+            get_onto(route, port, status);
+        } catch (const std::exception& error) {
+            // Nothing came on in its place, so the user would be left without either.
+            if (!cancelled_ && !replaced_.empty() && !tunnels_->is_on(route.settings.tunnel())) {
+                hooks_.log(std::string(error.what()) + " Turning \"" + replaced_ + "\" back on.");
+                put_back();
+            }
+            throw;
+        }
+    });
 }
 
 std::string HostConnection::switch_problem(const HostRoute& from, const HostRoute& to) {
@@ -222,6 +269,7 @@ HostConnection::Switched HostConnection::switch_over(
     const Status& status) {
     Switched result{to, {}};
     run_on_worker([&] {
+        replaced_.clear();
         try {
             if (to.direct() && !from.direct()) {
                 // The game runs through this tunnel, so leaving it for Direct means turning it
@@ -251,6 +299,11 @@ HostConnection::Switched HostConnection::switch_over(
             status(
                 std::string(connection_type_label(to.settings.type)) + " did not work. Going back to " +
                 connection_type_label(from.settings.type) + "…");
+            if (from.direct() && !replaced_.empty()) {
+                // Direct may have run through a tunnel of the user's own.
+                put_back();
+                return;
+            }
             get_onto(from, port, status);
         }
     });

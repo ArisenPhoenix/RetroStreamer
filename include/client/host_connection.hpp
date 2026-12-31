@@ -25,6 +25,11 @@ public:
     /** What the system says, not what was asked for. */
     virtual bool is_on(const std::string& tunnel) = 0;
     /**
+     * Tunnels that are on and have to go off before @p tunnel can come on, whoever turned
+     * them on. For names this client was never told.
+     */
+    virtual std::vector<std::string> in_the_way(const std::string& tunnel) = 0;
+    /**
      * Turn @p off off and then @p on on (empty for none), with one question for admin rights
      * at most. Returns why it failed, or empty. Success still has to be checked with is_on.
      */
@@ -115,6 +120,7 @@ private:
     void get_onto(const HostRoute& route, std::uint16_t port, const Status& status);
     void turn_on(const ConnectionSettings& settings, const Status& status);
     void turn_off(const std::string& tunnel);
+    void put_back();
     bool wait_until(std::chrono::milliseconds limit, const std::function<bool()>& done);
     void set_raised(const std::string& tunnel);
 
@@ -122,6 +128,8 @@ private:
     std::unique_ptr<TcpCarrier> carrier_;
     Hooks hooks_;
     Timing timing_;
+    /** The user's own tunnel that the last change turned off; empty when there was none. */
+    std::string replaced_;
     std::atomic<bool> cancelled_ = false;
 
     std::mutex mutex_;

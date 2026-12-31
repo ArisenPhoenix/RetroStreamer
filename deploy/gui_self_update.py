@@ -213,7 +213,9 @@ def _stage_aside_locked_exes(prefix: Path) -> None:
     bin_dir = prefix / "bin"
     if not bin_dir.is_dir():
         return
-    for name in _windows_install_binaries():
+    # wstunnel runs during VPN over TCP. It ends with the GUI, so it is not in the list of
+    # programs to stop: that would also stop one the user started.
+    for name in [*_windows_install_binaries(), "wstunnel.exe"]:
         path = bin_dir / name
         if not path.is_file():
             continue

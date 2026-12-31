@@ -310,6 +310,19 @@ def main() -> int:
             "(from Nefarius.ViGEm.Client NuGet / SDK)."
         )
 
+    # --- WireGuard (for the VPN connection types) ---
+    wireguard = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "WireGuard" / "wireguard.exe"
+    if wireguard.is_file():
+        print(f"WireGuard: {wireguard}")
+    else:
+        print("WireGuard not found (only the VPN connection types need it).")
+        if _ensure_winget():
+            print("  Installing WireGuard via winget...")
+            _winget_install("WireGuard.WireGuard")
+        else:
+            print("  Download: https://www.wireguard.com/install/")
+        print("  Then import this computer's tunnels in WireGuard, one per connection type.")
+
     # --- Yuzu (manual) ---
     local_appdata = os.environ.get("LOCALAPPDATA", "")
     yuzu_managed = (
